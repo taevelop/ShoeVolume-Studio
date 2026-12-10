@@ -4,8 +4,10 @@ export const PROJECT_VERSION = 1;
 export const MAX_ASSET_BYTES = 15 * 1024 * 1024;
 export const MAX_PROJECT_BYTES = 30 * 1024 * 1024;
 
-export type PlaneKey = 'side' | 'top' | 'front' | 'rear';
-export type ViewKey = 'iso' | 'side' | 'top' | 'front' | 'rear';
+export const PLANE_KEYS = ['side', 'medial', 'top', 'bottom', 'front', 'rear'] as const;
+export type PlaneKey = typeof PLANE_KEYS[number];
+export type StandardReferenceView = Exclude<PlaneKey, 'medial' | 'bottom'>;
+export type ViewKey = 'iso' | PlaneKey;
 export type Vec3 = [number, number, number];
 
 // Changed: nominal sample adjustments are independent of imported model poses.
@@ -106,8 +108,10 @@ export interface ModelInfo {
 }
 
 export const PLANE_LABELS: Record<PlaneKey, { name: string; axis: string; short: string }> = {
-  side: { name: '측면', axis: 'XZ', short: 'SIDE' },
+  side: { name: '외측', axis: 'XZ', short: 'LATERAL' },
+  medial: { name: '내측', axis: 'XZ', short: 'MEDIAL' },
   top: { name: '윗면', axis: 'XY', short: 'TOP' },
+  bottom: { name: '바닥면', axis: 'XY', short: 'BOTTOM' },
   front: { name: '정면', axis: 'YZ', short: 'FRONT' },
   rear: { name: '후면', axis: 'YZ', short: 'REAR' },
 };
@@ -140,6 +144,8 @@ export function createDefaultProject(): LastProject {
     },
     planes: {
       side: { visible: true, flip: false, image: null },
+      medial: { visible: false, flip: false, image: null },
+      bottom: { visible: false, flip: false, image: null },
       top: { visible: true, flip: false, image: null },
       front: { visible: true, flip: false, image: null },
       rear: { visible: false, flip: false, image: null },

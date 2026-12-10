@@ -43,3 +43,7 @@ yarn-error.log*
 
 # OS metadata
 .DS_Store
+
+# Optional beta-only model
+/public/samples/shoeloft-01-r.stl
+/public/samples/shoeloft-01-last.stl

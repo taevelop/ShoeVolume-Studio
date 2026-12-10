@@ -408,3 +408,20 @@ test('rejects incomplete, non-finite, or out-of-range sample settings even with 
     }
   }
 });
+
+test('opens legacy four-view projects and preserves newly registered medial and bottom images', () => {
+  const legacy = createDefaultProject();
+  legacy.planes.side.image = { name: '기존 측면.png', dataUrl: png };
+  delete legacy.planes.medial;
+  delete legacy.planes.bottom;
+  const migrated = validateProject(legacy);
+  assert.deepEqual(migrated.planes.side, legacy.planes.side);
+  for (const key of ['medial', 'bottom']) {
+    assert.deepEqual(migrated.planes[key], { visible: false, flip: false, image: null });
+    migrated.planes[key] = { visible: true, flip: false, image: { name: key + '.png', dataUrl: png } };
+    migrated.settings.view = key;
+    const saved = validateProject(JSON.parse(JSON.stringify(migrated)));
+    assert.deepEqual(saved.planes[key], migrated.planes[key]);
+    assert.equal(saved.settings.view, key);
+  }
+});

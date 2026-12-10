@@ -91,3 +91,7 @@ node --test
 제품 버전 `1.8.1`은 프로젝트 데이터 형식 버전과 별개입니다. 기존 파일과 브라우저 저장 데이터를 이어 사용할 수 있도록 `last-studio` 스키마·저장소 이름과 `.laststudio.json` 확장자를 유지합니다.
 
 `1.0.0`~`1.8.0`은 기존 개발 단계에 대응하는 제품 버전입니다. GitHub 이력은 해당 소스 스냅샷을 순서대로 재구성했으므로 GitHub 커밋 SHA·작성 시각은 원본과 다릅니다. 원래 개발일과 원본 SHA는 [변경 내역](CHANGELOG.md), 새 커밋과의 대응은 [이력 데이터](docs/version-history.json)를 참고하세요.
+
+### 슈로프트 베타 모델
+
+공동 관리 저장소에는 베타 전용 완제품과 라스트 STL이 포함되지 않습니다. 별도 테스트 배포에서 사용하려면, 배포 환경에서 접근 가능한 모델 경로를 빌드 시 `NEXT_PUBLIC_SHOELOFT_BETA_SHOE_PATH`에 설정합니다. 라스트 경로는 `NEXT_PUBLIC_SHOELOFT_BETA_LAST_PATH`에 설정합니다. 현재 운영 중인 ChatGPT Sites 배포는 이 저장소의 커밋과 별도로 관리됩니다.

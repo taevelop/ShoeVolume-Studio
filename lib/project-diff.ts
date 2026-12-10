@@ -14,7 +14,7 @@ const SHAPE_LABELS: Record<keyof SampleShape, string> = {
   length: '샘플 길이', ballWidthDelta: '샘플 발볼 폭 조절', heelWidthDelta: '샘플 뒤꿈치 폭 조절',
   toeHeightDelta: '샘플 앞코 높이 조절', instepHeightDelta: '샘플 발등 높이 조절',
 };
-const VIEW_LABELS = { iso: '사시', side: '측면', top: '윗면', front: '정면', rear: '후면' } as const;
+const VIEW_LABELS = { iso: '사시', side: '외측', medial: '내측', top: '윗면', bottom: '바닥면', front: '정면', rear: '후면' } as const;
 const numberText = (value: number) => value !== 0 && Math.abs(value) < 0.000001
   ? value.toExponential(3) : Number(value.toFixed(6)).toString();
 const valueText = (value: number, unit: string) => `${numberText(value)}${unit === 'mm' ? ' ' : ''}${unit}`;

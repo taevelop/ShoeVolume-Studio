@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PLANE_LABELS, createDefaultSampleShape, type LastProject, type ModelAsset, type ModelInfo, type PlaneKey, type SampleShape, type Vec3 } from './project';
+import { PLANE_KEYS, PLANE_LABELS, createDefaultSampleShape, type LastProject, type ModelAsset, type ModelInfo, type PlaneKey, type SampleShape, type Vec3 } from './project';
 import { createSampleLastGeometry, createSampleReference, disposeMaterial, disposeObject, textSprite } from './scene-geometry';
 import { SoftwareRenderer } from './scene-software-renderer';
 import { createShapedShoeSample } from './sample-shape';
@@ -745,7 +745,8 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
 
   function referenceSize(key: PlaneKey): [number, number] {
     const [l, w, h] = project!.settings.dimensions;
-    return [key === 'side' || key === 'top' ? l : w, key === 'top' ? w : h];
+    const axis = PLANE_LABELS[key].axis;
+    return [axis === 'YZ' ? w : l, axis === 'XY' ? w : h];
   }
 
   function buildReference(key: PlaneKey): ReferencePlane {
@@ -799,7 +800,7 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     }
     const frame = getReferenceFrame(project.settings.dimensions, project.settings.referenceCenter);
     const gap = project.settings.gap;
-    for (const key of ['side', 'top', 'front', 'rear'] as const) {
+    for (const key of PLANE_KEYS) {
       const existed = references.has(key);
       const ref = references.get(key) ?? buildReference(key);
       const state = project.planes[key];
@@ -892,6 +893,7 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     // Changed: fitting includes both visible model layers in the same workspace.
     if (lastLayerModel && lastPose.visible) box.union(new THREE.Box3().setFromObject(lastPose));
     if (comparisonRoot) box.union(new THREE.Box3().setFromObject(comparisonRoot));
+    if (project.planes.bottom.visible) box.min.z = Math.min(box.min.z, (s.referenceCenter?.[2] ?? s.dimensions[2] / 2) - s.dimensions[2] / 2 - s.gap);
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     const radius = size.length() / 2;
@@ -899,19 +901,22 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
       iso: new THREE.Vector3(1.1, -1.6, 0.95),
       side: new THREE.Vector3(0, -1, 0),
       top: new THREE.Vector3(0, 0, 1),
+      medial: new THREE.Vector3(0, 1, 0),
+      bottom: new THREE.Vector3(0, 0, -1),
       front: new THREE.Vector3(1, 0, 0),
       rear: new THREE.Vector3(-1, 0, 0),
     };
     const direction = directions[s.view].normalize();
     const aspect = width / height;
     const distance = radius / Math.sin(THREE.MathUtils.degToRad(35 / 2)) * Math.max(1, 1 / aspect) * 1.06;
-    camera.up.set(0, s.view === 'top' ? 1 : 0, s.view === 'top' ? 0 : 1);
+    const horizontalView = s.view === 'top' || s.view === 'bottom';
+    camera.up.set(0, horizontalView ? 1 : 0, horizontalView ? 0 : 1);
     camera.position.copy(center).addScaledVector(direction, distance);
     camera.near = Math.max(0.01, radius / 1000);
     camera.far = Math.max(10000, distance * 100);
     if (camera instanceof THREE.OrthographicCamera) {
       const viewWidth = s.view === 'front' || s.view === 'rear' ? size.y : s.view === 'iso' ? radius * 2 : size.x;
-      const viewHeight = s.view === 'top' ? size.y : s.view === 'iso' ? radius * 1.55 : size.z;
+      const viewHeight = horizontalView ? size.y : s.view === 'iso' ? radius * 1.55 : size.z;
       orthoSpan = Math.max(viewHeight * 1.25, viewWidth * 1.25 / aspect);
       camera.zoom = 1;
     }
