@@ -1,5 +1,6 @@
 'use client';
 
+import { PhysicalSize } from '../components/physical-size';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties, ReactNode } from 'react';
 import {
@@ -756,6 +757,10 @@ export default function Home() {
           <section className="inspector-section"><h2>정렬할 모델</h2><div className="model-target-tabs" role="group" aria-label="정렬 대상">
             <button className={!editingLast ? 'active' : ''} aria-pressed={!editingLast} onClick={() => setActiveModel('shoe')}>신발</button><button className={editingLast ? 'active' : ''} aria-pressed={editingLast} disabled={!project.last.enabled} onClick={() => setActiveModel('last')}>라스트</button></div>
             <p className="section-description">{editingLast ? lastName : modelName}</p></section>
+          <PhysicalSize key={JSON.stringify([editingLast, editingLast ? lastName : modelName, target.units, target.up, target.rotation, target.scale])}
+            dimensions={targetInfo?.dimensions} scale={target.scale}
+            disabled={!ready || !!busy || !!fit || (editingLast && lastLoading)}
+            apply={scale => { updateTarget({ scale }); notify((editingLast ? '라스트' : '신발') + ' 실측 사이즈를 적용했습니다.'); }} />
           <section className="inspector-section"><h2>원본 좌표계<span className="subtle-icon"><Box size={15} /></span></h2>
             <div className="select-row"><label>파일 단위<select value={target.units} onChange={e => updateTarget({ units: e.target.value as SceneSettings['modelUnits'] })}>
               <option value="mm">밀리미터 (mm)</option><option value="cm">센티미터 (cm)</option><option value="m">미터 (m)</option><option value="in">인치 (in)</option></select></label></div>

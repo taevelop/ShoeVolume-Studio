@@ -839,3 +839,17 @@ img { max-width: 100%; }
 .comparison-tools { margin-top: 18px; }
 .comparison-tools summary { padding: 9px 10px; border: 1px solid var(--studio-border); border-radius: 6px; background: var(--card); cursor: pointer; font-size: 14px; font-weight: 650; }
 .comparison-tools[open] summary { margin-bottom: 8px; }
+
+.inspector-section.physical-size h2 { font-size: 14px; color: #172e50; margin-bottom: 12px; }
+.physical-size h2 span, .physical-size p { font-size: 12px; color: #53647c; font-weight: 400; }
+.physical-size label { display: grid; gap: 6px; font-size: 13px; font-weight: 550; }
+.physical-size input { min-width: 0; width: 100%; border: 1px solid #bbc9df; border-radius: 6px; background: white; padding: 8px 10px; font-size: 15px; }
+.physical-size input:focus { outline: 2px solid #2563eb; }
+.physical-size p { margin: 7px 0 10px; line-height: 1.55; word-break: keep-all; }
+.physical-size p[role=alert] { color: #ac3030; }
+.size-preview { background: #f2f6ff; padding: 8px 10px; border-radius: 7px; font-variant-numeric: tabular-nums; }
+.size-preview > div { display: grid; grid-template-columns: 1fr 1.1fr 1.1fr; gap: 4px; font-size: 13px; padding: 3px 0; text-align: right; overflow-wrap: anywhere; }
+.size-preview > div:first-child { color: #53647c; font-size: 12px; }
+.size-preview span:first-child { text-align: left; }
+.size-preview strong { color: #1955bc; }
+.physical-size .button { width: 100%; margin-top: 12px; }
