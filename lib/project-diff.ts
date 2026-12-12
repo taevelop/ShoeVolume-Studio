@@ -14,7 +14,7 @@ const SHAPE_LABELS: Record<keyof SampleShape, string> = {
   length: '샘플 길이', ballWidthDelta: '샘플 발볼 폭 조절', heelWidthDelta: '샘플 뒤꿈치 폭 조절',
   toeHeightDelta: '샘플 앞코 높이 조절', instepHeightDelta: '샘플 발등 높이 조절',
 };
-const VIEW_LABELS = { iso: '사시', side: '측면', top: '윗면', front: '정면', rear: '후면' } as const;
+const VIEW_LABELS = { iso: '사시', side: '외측', medial: '내측', top: '윗면', bottom: '바닥면', front: '정면', rear: '후면' } as const;
 const numberText = (value: number) => value !== 0 && Math.abs(value) < 0.000001
   ? value.toExponential(3) : Number(value.toFixed(6)).toString();
 const valueText = (value: number, unit: string) => `${numberText(value)}${unit === 'mm' ? ' ' : ''}${unit}`;
@@ -96,6 +96,8 @@ export function compareProjects(before: LastProject, after: LastProject): Projec
     const firstPlane = before.planes[view], secondPlane = after.planes[view], label = PLANE_LABELS[view].name;
     asset(`planes.${view}.image`, `${label} 이미지`, firstPlane.image, secondPlane.image, '이미지 없음');
     flag(`planes.${view}.visible`, `${label} 참조면 표시`, firstPlane.visible, secondPlane.visible);
+    const widthText = (n?: number) => n === undefined ? '자동' : n.toFixed(4) + ' mm';
+    text(`planes.${view}.imageWidthMm`, `${label} 이미지 실측 폭`, widthText(firstPlane.imageWidthMm), widthText(secondPlane.imageWidthMm));
     flag(`planes.${view}.flip`, `${label} 좌우 반전`, firstPlane.flip, secondPlane.flip);
   }
   flag('settings.section.enabled', '단면 표시', first.section.enabled, second.section.enabled);

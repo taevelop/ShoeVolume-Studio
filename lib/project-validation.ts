@@ -8,7 +8,7 @@ import {
   type LastLayer,
   type LastProject,
   type ModelAsset,
-  type PlaneKey,
+  PLANE_KEYS,
   type SampleShape,
   type SceneSettings,
   type SectionSettings,
@@ -17,7 +17,6 @@ import {
 import { DEFAULT_SAMPLE_KIND, SAMPLE_KINDS } from './shoe-sample-catalog'; // Changed
 
 export const PROJECT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const PLANE_KEYS: PlaneKey[] = ['side', 'top', 'front', 'rear'];
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MODEL_TYPES = ['application/octet-stream', 'model/stl', 'application/sla', 'model/obj', 'text/plain', 'model/gltf-binary'];
 
@@ -202,7 +201,7 @@ export function validateProject(input: unknown): LastProject {
     bounds: boolean(raw.bounds, '기준 상자'),
     wireframe: boolean(raw.wireframe, '와이어프레임'),
     showLast: boolean(raw.showLast, '라스트 표시'),
-    view: choice(raw.view, ['iso', 'side', 'top', 'front', 'rear'] as const, '시점'),
+    view: choice(raw.view, ['iso', ...PLANE_KEYS] as const, '시점'),
     orthographic: boolean(raw.orthographic, '정사영'),
     modelPosition: vector(raw.modelPosition, '라스트 위치', -100000, 100000),
     modelRotation: vector(raw.modelRotation, '라스트 회전', -36000, 36000),
@@ -213,9 +212,14 @@ export function validateProject(input: unknown): LastProject {
   const rawPlanes = record(project.planes, '다측면');
   const planes = {} as LastProject['planes'];
   for (const key of PLANE_KEYS) {
+    if (rawPlanes[key] === undefined && (key === 'medial' || key === 'bottom')) {
+      planes[key] = { visible: false, flip: false, image: null };
+      continue;
+    }
     const plane = record(rawPlanes[key], `${key} 면`);
     planes[key] = {
       visible: boolean(plane.visible, '면 표시'),
+      ...(plane.image && plane.imageWidthMm !== undefined ? { imageWidthMm: numeric(plane.imageWidthMm, '이미지 실측 폭', 0.01, 10000) } : {}),
       flip: boolean(plane.flip, '이미지 좌우 반전'),
       image: plane.image === null ? null : validateImageAsset(plane.image),
     };

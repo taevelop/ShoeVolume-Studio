@@ -1,23 +1,24 @@
 'use client';
 
+import { ImageCalibration } from '../components/image-calibration';
+import { PhysicalSize } from '../components/physical-size';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties, ReactNode } from 'react';
 import {
-  ArrowUpRight, Box, Camera, Check, ChevronDown, CircleHelp, Copy, Download,
+  Box, Camera, Check, CircleHelp, Copy, Download,
   Eye, EyeOff, FileJson, FlipHorizontal2, FolderOpen, Grid3X3, Image as ImageIcon,
   History, Layers, Link2, Loader2, Maximize2, Move, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Plus, RotateCcw, RotateCw, Ruler,
   Share2, Slice, Upload, X,
 } from 'lucide-react';
 import LastViewport from '@/components/last-viewport';
 import ReferenceDimensions from '@/components/reference-dimensions';
-import { ShoeSampleGallery, ShoeSampleQuickbar } from '@/components/shoe-sample-picker';
 import ReferenceCapturePanel from '@/components/reference-capture-panel'; // Changed
 import SectionPanel from '@/components/section-panel'; // Changed
 import DesignVersionsPanel, { type VersionComparison } from '@/components/design-versions-panel';
 import type { SectionResult } from '@/lib/section-analysis';
 import type { ReferenceCaptureFunction, ReferenceCaptureImage } from '@/lib/reference-capture-types'; // Changed
 import {
-  createDefaultProject, createDefaultLastLayer, createDefaultSampleShape, SAMPLE_SHAPE_LIMITS, MAX_PROJECT_BYTES, PLANE_LABELS, type LastProject, type LastLayer, type ModelInfo, type SampleShape,
+  createDefaultProject, createDefaultLastLayer, createDefaultSampleShape, SAMPLE_SHAPE_LIMITS, MAX_PROJECT_BYTES, PLANE_KEYS, PLANE_LABELS, type LastProject, type LastLayer, type ModelInfo, type SampleShape,
   type PlaneKey, type SceneSettings, type Vec3, type ViewKey,
 } from '@/lib/project';
 import {
@@ -27,18 +28,47 @@ import {
 import { loadDraft, saveDraft } from '@/lib/local-store';
 import { createReferenceProject } from '@/lib/reference-preset';
 import { REFERENCE_DIMENSIONS } from '@/lib/reference-data';
-import { SHOE_SAMPLES, DEFAULT_SAMPLE_KIND, type SampleKind } from '@/lib/shoe-sample-catalog';
+import { SHOE_SAMPLES, DEFAULT_SAMPLE_KIND } from '@/lib/shoe-sample-catalog';
 import { estimateProjectBytes } from '@/lib/project-validation'; // Changed
 import { applyCapturedReferences } from '@/lib/reference-registration'; // Changed
 import { saveRestoreBackup } from '@/lib/design-versions';
 import { compareProjects } from '@/lib/project-diff';
-import { APP_NAME, APP_VERSION } from '@/lib/app-info'; // Changed
+import { APP_NAME, APP_VERSION, STUDIO_NAME } from '@/lib/app-info'; // Changed
 
-const PLANE_KEYS: PlaneKey[] = ['side', 'top', 'front', 'rear'];
+const SHOE_SAMPLE_NAME = '슈로프트 01-R';
+const SHOE_SAMPLE_PATH = process.env.NEXT_PUBLIC_SHOELOFT_BETA_SHOE_PATH;
+const LAST_SAMPLE_NAME = '슈로프트 LAST 01-R';
+const LAST_SAMPLE_PATH = process.env.NEXT_PUBLIC_SHOELOFT_BETA_LAST_PATH;
+const SAMPLE_FIT_POSITION: Vec3 = [-0.3, 0, 21.5];
+const SAMPLE_FIT_ROTATION: Vec3 = [0, 3.1, 0];
+
+async function loadBuiltInModel(path: string, name: string) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`${name} 모델을 불러오지 못했습니다.`);
+  const asset = await readModelFile(new File([await response.blob()], `${name}.stl`));
+  return { ...asset, name };
+}
+
+async function createShoeloftSampleProject(): Promise<LastProject> {
+  const [model, lastModel] = await Promise.all([
+    SHOE_SAMPLE_PATH ? loadBuiltInModel(SHOE_SAMPLE_PATH, SHOE_SAMPLE_NAME) : Promise.resolve(null),
+    LAST_SAMPLE_PATH ? loadBuiltInModel(LAST_SAMPLE_PATH, LAST_SAMPLE_NAME) : Promise.resolve(null),
+  ]);
+  const project = createDefaultProject();
+  for (const key of PLANE_KEYS) project.planes[key].visible = false;
+  return {
+    ...project,
+    title: '슈로프트 샘플 프로젝트',
+    model,
+    settings: { ...project.settings, showLast: model !== null, lastOpacity: 0.55 },
+    last: { ...project.last, enabled: lastModel !== null, model: lastModel, position: model ? SAMPLE_FIT_POSITION : [0, 0, 0], rotation: model ? SAMPLE_FIT_ROTATION : [0, 0, 0] },
+  };
+}
+
+const EXAMPLE_PLANES = ['side', 'top', 'front', 'rear'] as const;
 const VIEWS: { key: ViewKey; label: string; axis: string }[] = [
-  { key: 'iso', label: '입체', axis: '3D' }, { key: 'side', label: '측면', axis: 'XZ' },
-  { key: 'top', label: '윗면', axis: 'XY' }, { key: 'front', label: '정면', axis: 'YZ' },
-  { key: 'rear', label: '후면', axis: 'YZ' },
+  { key: 'iso', label: '입체', axis: '3D' },
+  ...PLANE_KEYS.map(key => ({ key, label: PLANE_LABELS[key].name, axis: PLANE_LABELS[key].axis })),
 ];
 const SHAPE_FIELDS: { key: keyof SampleShape; label: string }[] = [
   { key: 'length', label: '신발 길이' },
@@ -47,7 +77,7 @@ const SHAPE_FIELDS: { key: keyof SampleShape; label: string }[] = [
   { key: 'toeHeightDelta', label: '앞코 높이 변화' },
   { key: 'instepHeightDelta', label: '발등 높이 변화' },
 ];
-type ModalKind = 'share' | 'help' | 'references' | 'dimensions' | 'samples' | 'capture' | 'versions' | 'reset' | null; // Changed
+type ModalKind = 'calibrate' | 'share' | 'help' | 'references' | 'dimensions' | 'capture' | 'versions' | 'reset' | null; // Changed
 type Notice = { message: string; type: 'success' | 'error' };
 type InspectorTab = 'view' | 'transform' | 'section' | 'shape'; // Changed
 
@@ -134,7 +164,7 @@ function PlaneThumbnail({ plane, project }: { plane: PlaneKey; project: LastProj
   const image = project.planes[plane].image;
   if (image) return <img src={image.dataUrl} alt={`${PLANE_LABELS[plane].name} 참조 이미지`}
     style={{ transform: project.planes[plane].flip ? 'scaleX(-1)' : undefined }} />;
-  const paths: Record<PlaneKey, string> = {
+  const paths: Record<typeof EXAMPLE_PLANES[number], string> = {
     side: 'M12 43 C12 35 28 32 40 27 L51 9 Q59 6 69 11 L75 41 Q50 50 12 43Z',
     top: 'M12 25 C12 12 33 10 47 16 C60 23 65 15 74 19 C80 22 80 33 74 36 C64 40 59 31 47 38 C30 45 12 39 12 25Z',
     front: 'M25 44 C17 41 20 32 28 24 L34 13 Q45 9 56 13 L62 24 C70 32 73 41 65 44Z',
@@ -142,7 +172,7 @@ function PlaneThumbnail({ plane, project }: { plane: PlaneKey; project: LastProj
   };
   return <svg viewBox="0 0 90 55" role="img" aria-label={`${PLANE_LABELS[plane].name} 샘플 윤곽 아이콘`}>
     <path d="M8 27.5H82M45 5V50" stroke="currentColor" strokeOpacity=".16" strokeDasharray="2 3" />
-    <path d={paths[plane]} fill="currentColor" fillOpacity=".06" stroke="currentColor" strokeWidth="1.2" />
+    <path d={paths[plane === 'medial' ? 'side' : plane === 'bottom' ? 'top' : plane]} fill="currentColor" fillOpacity=".06" stroke="currentColor" strokeWidth="1.2" />
   </svg>;
 }
 
@@ -154,6 +184,13 @@ export default function Home() {
   const [modal, setModal] = useState<ModalKind>(null);
   const [inspector, setInspector] = useState<InspectorTab>('view');
   const [sectionResult, setSectionResult] = useState<SectionResult | null>(null);
+  const [footbedFit, setFootbedFit] = useState<{
+    shoe: LastProject['model'];
+    last: LastLayer;
+    position: Vec3;
+    rotation: Vec3;
+    section: SceneSettings['section'];
+  } | null>(null);
   const [activeModel, setActiveModel] = useState<'shoe' | 'last'>('shoe'); // Changed: independent model controls.
   const [mobilePanel, setMobilePanel] = useState<'sources' | 'settings' | null>(null);
   const [collapsedPanels, setCollapsedPanels] = useState({ sources: false, settings: false }); // Changed: layout preferences are independent of model data and mobile drawers.
@@ -251,7 +288,12 @@ export default function Home() {
         } else {
           let draft: LastProject | null = null;
           try { draft = await loadDraft(); } catch { if (!cancelled) setDraftStatus('unavailable'); }
-          const initial = draft ?? await createReferenceProject();
+          if (draft && !draft.model && !draft.last.enabled && draft.title === createDefaultProject().title) {
+            const legacyExample = await createReferenceProject().catch(() => null);
+            if (legacyExample && compareProjects(legacyExample, draft).length === 0) draft = null;
+          }
+          if (!draft && !cancelled) setBusy('슈로프트 샘플을 불러오는 중');
+          const initial = draft ?? await createShoeloftSampleProject();
           if (!cancelled) {
             if (initial.model) previousModel.current = { model: null, settings: { ...initial.settings, modelUnits: 'mm', modelUp: 'z', modelScale: 1, modelPosition: [0, 0, 0], modelRotation: [0, 0, 0] } };
             setProject(initial);
@@ -260,7 +302,7 @@ export default function Home() {
       } catch (error) {
         if (!cancelled) {
           if (id) notify(error instanceof Error ? error.message : '프로젝트를 불러오지 못했습니다.', 'error');
-          else notify('기본 참조 이미지를 불러오지 못했습니다. 새 샘플 프로젝트로 다시 열어 주세요.', 'error');
+          else notify('슈로프트 샘플을 불러오지 못했습니다. 새 샘플 프로젝트로 다시 열어 주세요.', 'error');
         }
       } finally { if (!cancelled) { setBusy(''); setReady(true); } }
     }
@@ -318,9 +360,10 @@ export default function Home() {
     finally { if (mounted.current) setBusy(''); }
   }
 
-  async function importModel(file: File) {
+  async function importModel(file?: File) {
     await runTask('신발 모델을 불러오는 중', async () => {
-      const model = await readModelFile(file);
+      if (!file && !SHOE_SAMPLE_PATH) throw new Error('신발 모델 파일을 선택해 주세요.');
+      const model = file ? await readModelFile(file) : await loadBuiltInModel(SHOE_SAMPLE_PATH!, SHOE_SAMPLE_NAME);
       const current = currentProject.current;
       const next: LastProject = { ...current, model, settings: {
         ...current.settings, modelPosition: [0, 0, 0], modelRotation: [0, 0, 0], modelScale: 1,
@@ -335,9 +378,10 @@ export default function Home() {
     });
   }
 
-  async function importLast(file: File) {
+  async function importLast(file?: File) {
     await runTask('라스트 모델을 불러오는 중', async () => {
-      const model = await readModelFile(file);
+      const model = file ? await readModelFile(file) : LAST_SAMPLE_PATH ? await loadBuiltInModel(LAST_SAMPLE_PATH, LAST_SAMPLE_NAME) : null;
+      if (!model) throw new Error('라스트 파일을 선택해 주세요.');
       const current = currentProject.current;
       const next: LastProject = { ...current, last: { ...createDefaultLastLayer(), enabled: true, model, position: [0, 0, 0],
         up: model.format === 'glb' || model.format === 'obj' ? 'y' : 'z',
@@ -348,13 +392,6 @@ export default function Home() {
       setActiveModel('last'); setInspector('transform'); setResetToken(n => n + 1);
       notify('라스트를 추가했습니다. 신발과 독립적으로 정렬할 수 있습니다.');
     });
-  }
-
-  function addDemoLast() {
-    previousLast.current = project.last;
-    updateLast({ ...createDefaultLastLayer(), enabled: true });
-    setActiveModel('last'); setInspector('transform'); setResetToken(n => n + 1);
-    notify('비교용 데모 라스트를 추가했습니다. 실제 신골 치수를 복원한 모델은 아닙니다.');
   }
 
   async function importProject(file: File) {
@@ -372,9 +409,9 @@ export default function Home() {
     await runTask('참조 이미지를 불러오는 중', async () => {
       const image = await readImageFile(file);
       const current = currentProject.current;
-      const next = { ...current, planes: { ...current.planes, [key]: { ...current.planes[key], image, visible: true } } };
+      const next = { ...current, planes: { ...current.planes, [key]: { ...current.planes[key], image, imageWidthMm: undefined, visible: true } } };
       checkProjectCapacity(next); setProject(next);
-      setSelectedPlane(key); notify(`${PLANE_LABELS[key].name} 이미지를 적용했습니다.`);
+      setSelectedPlane(key); openInspector('view'); notify(`${PLANE_LABELS[key].name} 이미지를 적용했습니다.`);
     });
   }
 
@@ -424,17 +461,6 @@ export default function Home() {
   }
 
   function selectImage(key: PlaneKey) { uploadPlane.current = key; imageInput.current?.click(); }
-
-  function chooseSample(kind: SampleKind) {
-    const sample = SHOE_SAMPLES.find(item => item.id === kind)!;
-    previousModel.current = project.model || project.settings.sampleKind !== kind ? { model: project.model, settings: project.settings } : null;
-    setProject(previous => ({ ...previous, model: null,
-      settings: { ...previous.settings, sampleKind: kind, modelPosition: [0, 0, 0], modelRotation: [0, 0, 0], modelScale: 1, modelUnits: 'mm', modelUp: 'z', showLast: true, view: 'iso' },
-      planes: Object.fromEntries(PLANE_KEYS.map(key => [key, { ...previous.planes[key], visible: false }])) as LastProject['planes'],
-    }));
-    setActiveModel('shoe'); setMeasure(false); setDistance(null); setResetToken(n => n + 1); setModal(null); setMobilePanel(null);
-    notify(`${sample.name} 신발 샘플을 적용했습니다.`);
-  }
 
   function toggleReferences() {
     setProject(previous => {
@@ -490,11 +516,11 @@ export default function Home() {
 
   async function resetSample() {
     setModal(null);
-    await runTask('기준 이미지와 샘플을 불러오는 중', async () => {
-      const next = await createReferenceProject();
+    await runTask('슈로프트 샘플을 불러오는 중', async () => {
+      const next = await createShoeloftSampleProject();
       setProject(next); setComparison(null); setMeasure(false); setDistance(null); setResetToken(n => n + 1);
       window.history.replaceState(null, '', window.location.pathname);
-      notify('제공된 치수와 네 방향 이미지로 초기화했습니다.');
+      notify('슈로프트 오른발 신발과 라스트를 열었습니다.');
     });
   }
 
@@ -516,6 +542,39 @@ export default function Home() {
   const referencesVisible = PLANE_KEYS.some(key => project.planes[key].visible);
   const selected = project.planes[selectedPlane];
   const importedCount = PLANE_KEYS.filter(key => project.planes[key].image).length;
+  const fit = footbedFit && footbedFit.shoe === project.model && footbedFit.last === project.last ? footbedFit : null;
+  const canUseFitPreset = project.model?.name === SHOE_SAMPLE_NAME && lastName === LAST_SAMPLE_NAME
+    && settings.modelUnits === 'mm' && settings.modelUp === 'z' && settings.modelScale === 1
+    && project.last.units === 'mm' && project.last.up === 'z' && project.last.scale === 1
+    && [...settings.modelPosition, ...settings.modelRotation].every(value => value === 0);
+  const viewportProject = useMemo(() => fit ? {
+    ...project,
+    settings: { ...project.settings, showLast: true, lastOpacity: 0.42, section: fit.section },
+    last: { ...project.last, visible: true, position: fit.position, rotation: fit.rotation },
+  } : project, [fit, project]);
+
+  function startFootbedFit() {
+    setFootbedFit({
+      shoe: project.model,
+      last: project.last,
+      position: canUseFitPreset ? SAMPLE_FIT_POSITION : project.last.position,
+      rotation: canUseFitPreset ? SAMPLE_FIT_ROTATION : project.last.rotation,
+      section: { enabled: true, axis: 'y', percent: 50 },
+    });
+    openInspector('section');
+  }
+
+  function applyFootbedFit() {
+    if (!fit) return;
+    previousLast.current = project.last;
+    setProject(current => ({
+      ...current,
+      last: { ...current.last, position: fit.position, rotation: fit.rotation },
+    }));
+    setFootbedFit(null);
+    notify('라스트 배치를 적용했습니다.');
+  }
+
   const comparisonChanges = useMemo(() => comparison ? compareProjects(comparison.project, project) : [], [comparison, project]);
 
   return <div className="studio-app">
@@ -525,9 +584,7 @@ export default function Home() {
     <input ref={imageInput} type="file" accept="image/png,image/jpeg,image/webp" className="hidden-input" onChange={e => void acceptFile(e, 'image')} />
     <header className="app-header">
       <a className="brand" href="/" aria-label={`${APP_NAME} 홈`}><span className="brand-mark"><Box size={22} strokeWidth={1.5} /></span>
-        <span>{APP_NAME}<small>FOOTWEAR DESIGN WORKSPACE</small></span></a>
-      <div className="header-divider" />
-      <div className="header-project"><span className="tiny-dot" /><span>형상 검토</span><span className="version-pill">v{APP_VERSION}</span></div>
+        <span>{APP_NAME}<small>{STUDIO_NAME}</small></span></a>
       <nav className="header-actions" aria-label="프로젝트 작업">
         <button className="button button-quiet" aria-label="버전" onClick={() => setModal('versions')} disabled={!ready || !!busy}><History size={16} /><span>버전</span></button>
         <button className="button button-quiet" aria-label="열기" onClick={() => projectInput.current?.click()} disabled={!!busy}><FolderOpen size={16} /><span>열기</span></button>
@@ -537,65 +594,88 @@ export default function Home() {
     </header>
     <div className={`workspace-shell ${collapsedPanels.sources ? 'sources-collapsed' : ''} ${collapsedPanels.settings ? 'inspector-collapsed' : ''}`}>
       <aside id="workspace-panel" className={`sources-panel ${mobilePanel === 'sources' ? 'mobile-open' : ''}`} aria-label="모델과 참조 이미지">
-        <div className="panel-top"><span className="eyebrow">WORKSPACE</span>
+        <div className="panel-top"><span className="eyebrow">설계 자료</span>
           <div className="panel-heading-actions"><button className="icon-button new-project-button" onClick={() => setModal('reset')} aria-label="새 샘플 프로젝트"><Plus size={17} /></button>
             <PanelVisibilityButton side="left" expanded={!collapsedPanels.sources} controls="workspace-panel-content" className="desktop-only" onClick={() => togglePanel('sources')} />
             <PanelVisibilityButton side="left" expanded={mobilePanel === 'sources'} controls="workspace-panel-content" className="mobile-only" onClick={() => setMobilePanel(null)} /></div>
         </div>
         <div id="workspace-panel-content" className="panel-body">
-        <div className="workspace-item"><span className="workspace-icon"><Layers size={18} /></span><div><strong>신발 디자인</strong><span>다측면 & 라스트</span></div><ChevronDown size={14} /></div>
-        <div className="section-label"><span>신발 모델</span><button className="text-button" onClick={() => { setActiveModel('shoe'); openInspector('transform'); }}>정렬</button></div>
-        <div className="model-card">
-          <div className="model-card-head"><span className="file-icon"><Box size={21} strokeWidth={1.4} /></span>
-            <div><strong title={modelName}>{modelName}</strong><span>{project.model ? `${project.model.format.toUpperCase()} · 사용자 모델` : `${sampleDefinition.englishName} · 개념 모델`}</span></div>
-            <button className={`icon-button ${settings.showLast ? 'is-visible' : ''}`} onClick={() => updateSettings({ showLast: !settings.showLast })}
-              aria-label={settings.showLast ? '신발 숨기기' : '신발 표시'} aria-pressed={settings.showLast}>{settings.showLast ? <Eye size={16} /> : <EyeOff size={16} />}</button>
-          </div>
-          <div className="model-dimensions">{modelInfo.dimensions.map(n => n.toFixed(1)).join(' × ')} <span>mm</span></div>
-          <button className="button model-upload" onClick={() => modelInput.current?.click()} disabled={!!busy}><Upload size={14} />신발 불러오기<ArrowUpRight size={14} /></button>
-          <div className="file-formats">STL · OBJ · GLB<span>최대 15 MB</span></div>
-        </div>
-        <button className="button sample-library-button" onClick={() => setModal('samples')}><Grid3X3 size={14} />신발 샘플 5종<ArrowUpRight size={14} /></button>
-        <div className="section-label"><span>라스트 모델</span>{project.last.enabled && <button className="text-button" onClick={() => { setActiveModel('last'); openInspector('transform'); }}>정렬</button>}</div>
+        <div className="section-label"><span>라스트</span></div>
         <div className="model-card last-model-card">
           {project.last.enabled ? <>
-            <div className="model-card-head"><span className="file-icon"><Box size={21} strokeWidth={1.4} /></span><div><strong title={lastName}>{lastName}</strong><span>{project.last.model ? `${project.last.model.format.toUpperCase()} · 사용자 라스트` : '비교용 예시 · 실측 신골 아님'}</span></div>
+            <div className="model-card-head"><div><button className="model-select" title={lastName} aria-pressed={inspector === "transform" && activeModel === "last"} onClick={() => { setActiveModel("last"); openInspector("transform"); }}>{lastName}</button></div>
               <button className="icon-button" onClick={() => updateLast({ visible: !project.last.visible })} aria-label={project.last.visible ? '라스트 숨기기' : '라스트 표시'} aria-pressed={project.last.visible}>{project.last.visible ? <Eye size={16} /> : <EyeOff size={16} />}</button></div>
             <div className="model-dimensions">{lastInfo ? lastInfo.dimensions.map(n => n.toFixed(1)).join(' × ') : '모델 준비 중'} <span>{lastInfo && 'mm'}</span></div>
-          </> : <p className="section-description">신발 안에 비교할 신골을 추가하세요.</p>}
-          <button className="button model-upload" onClick={() => lastInput.current?.click()} disabled={!!busy}><Upload size={14} />라스트 불러오기<ArrowUpRight size={14} /></button>
-          <div className="last-model-actions"><button className="text-button" onClick={addDemoLast} disabled={!!busy}>데모 라스트</button>{project.last.enabled && <button className="text-button" onClick={() => { updateLast({ enabled: false }); setActiveModel('shoe'); }}><X size={12} />제거</button>}</div>
+          </> : null}
+          <div className="model-actions">
+            {LAST_SAMPLE_PATH && <button className="button button-outline" onClick={() => void importLast()} disabled={!!busy} title="슈로프트 LAST 01-R 불러오기">기본 라스트</button>}
+            <button className="button button-outline" onClick={() => lastInput.current?.click()} disabled={!!busy} title="라스트 파일 불러오기 · STL, OBJ, GLB · 최대 15 MB">파일 열기</button>
+            {project.last.enabled && <button className="button button-quiet" onClick={() => { updateLast({ enabled: false }); setActiveModel('shoe'); }} aria-label="라스트 제거">제거</button>}
+          </div>
         </div>
-        <div className="section-label"><span>참조 이미지</span><span className="count-badge">{String(importedCount).padStart(2, '0')} / 04</span></div>
+        <div className="section-label"><span>6면뷰 디자인</span><span className="count-badge">{importedCount}/{PLANE_KEYS.length}</span></div>
         <div className="plane-list">{PLANE_KEYS.map(key => <div key={key} className={`plane-row ${selectedPlane === key ? 'selected' : ''}`}>
           <button className="plane-select" onClick={() => { setSelectedPlane(key); openInspector('view'); }} aria-pressed={selectedPlane === key}>
             <span className="plane-thumb"><PlaneThumbnail plane={key} project={project} /></span>
-            <span className="plane-text"><strong>{PLANE_LABELS[key].name}<small>{PLANE_LABELS[key].axis}</small></strong><span>{project.planes[key].image?.name ?? '샘플 윤곽'}</span></span>
+            <span className="plane-text"><strong>{PLANE_LABELS[key].name}</strong><span>{project.planes[key].image ? '등록됨' : '미등록'}</span></span>
           </button>
+          <button className="icon-button" onClick={() => selectImage(key)} disabled={!!busy} title={PLANE_LABELS[key].name + ' 이미지 등록 또는 교체'} aria-label={PLANE_LABELS[key].name + ' 이미지 등록 또는 교체'}><Plus size={15} /></button>
           <button className="icon-button plane-eye" onClick={() => updatePlane(key, { visible: !project.planes[key].visible })}
             aria-label={`${PLANE_LABELS[key].name} ${project.planes[key].visible ? '숨기기' : '표시'}`} aria-pressed={project.planes[key].visible}>
             {project.planes[key].visible ? <Eye size={15} /> : <EyeOff size={15} />}</button>
         </div>)}</div>
-        <button className="button add-reference" onClick={() => selectImage(selectedPlane)} disabled={!!busy}><Plus size={15} />{PLANE_LABELS[selectedPlane].name} 이미지 추가</button>
-        <p className="sidebar-tip">이미지는 원본 비율을 유지합니다.<br />대상 외곽에 맞춰 자른 이미지를 사용하세요.</p>
-        <div className="sidebar-bottom"><button onClick={() => setModal('dimensions')}><Ruler size={16} />기준 치수표<ArrowUpRight size={14} /></button>
-          <button onClick={() => setModal('references')}><ImageIcon size={16} />요청 참고 화면<ArrowUpRight size={14} /></button>
-          <button onClick={() => setModal('help')}><CircleHelp size={16} />사용 가이드<ArrowUpRight size={14} /></button>
+        <details className="comparison-tools">
+          <summary>3D 비교</summary>
+          <div className="model-card">
+          <div className="model-card-head">
+            <div><button className="model-select" title={modelName} aria-pressed={inspector === "transform" && activeModel === "shoe"} onClick={() => { setActiveModel("shoe"); openInspector("transform"); }}>{modelName}</button></div>
+            <button className={`icon-button ${settings.showLast ? 'is-visible' : ''}`} onClick={() => updateSettings({ showLast: !settings.showLast })}
+              aria-label={settings.showLast ? '신발 숨기기' : '신발 표시'} aria-pressed={settings.showLast}>{settings.showLast ? <Eye size={16} /> : <EyeOff size={16} />}</button>
+          </div>
+          <div className="model-dimensions">{modelInfo.dimensions.map(n => n.toFixed(1)).join(' × ')} <span>mm</span></div>
+          <div className="model-actions">
+            {SHOE_SAMPLE_PATH && <button className="button button-outline" onClick={() => void importModel()} disabled={!!busy} title="슈로프트 01-R 풀프린팅 완제품">01-R 샘플</button>}
+            <button className="button button-outline" onClick={() => modelInput.current?.click()} disabled={!!busy} title="신발 파일 불러오기 · STL, OBJ, GLB · 최대 15 MB">파일 열기</button>
+            {project.last.enabled && project.model && <button className="button button-outline" onClick={startFootbedFit} disabled={!ready || !!busy || lastLoading || !!fit} title="풋베드 맞춤 미리보기"><Slice size={15} />풋베드 맞춤</button>}
+          </div>
+          </div>
+        </details>
+        <div className="sidebar-bottom"><button onClick={() => setModal('help')}><CircleHelp size={16} />사용 가이드</button>
           <div className="coordinate-note"><span className="axis-dot axis-x" />X 길이<span className="axis-dot axis-y" />Y 폭<span className="axis-dot axis-z" />Z 높이</div>
         </div>
         </div>
       </aside>
       <main className="main-workspace">
-        <div className="workspace-heading"><div><div className="workspace-breadcrumb">프로젝트<span>/</span>형상 연구</div>
+        <div className="project-bar">
           <input className="project-title" aria-label="프로젝트 이름" value={project.title} maxLength={100}
             onChange={e => setProject(previous => ({ ...previous, title: e.target.value }))}
             onBlur={() => { if (!project.title.trim()) setProject(previous => ({ ...previous, title: '이름 없는 프로젝트' })); }} />
-          <p>다측면 이미지와 입체 형상을 한 공간에서 검토하세요.</p></div>
-          <div className="project-state"><span className="state-dot" />{project.model ? '사용자 모델' : `${sampleDefinition.name} 샘플`}<small>{project.model ? '실측 단위를 확인하세요' : '다섯 가지 신발 형태를 비교하세요'}</small></div>
+          <span className={'save-status ' + draftStatus} role="status"><span />{draftStatus === 'saved' ? '브라우저에 자동 저장됨' : draftStatus === 'saving' ? '저장 중' : '자동 저장 불가'}</span>
         </div>
         <div className="mobile-panel-buttons"><button className="button button-outline" aria-label="Workspace 펼치기" aria-expanded={mobilePanel === 'sources'} aria-controls="workspace-panel" onClick={() => setMobilePanel('sources')}><PanelLeftOpen size={16} aria-hidden="true" />모델·이미지</button>
           <button className="button button-outline" aria-label="Inspector 펼치기" aria-expanded={mobilePanel === 'settings'} aria-controls="inspector-panel" onClick={() => setMobilePanel('settings')}><PanelRightOpen size={16} aria-hidden="true" />보기·정렬</button></div>
-        <ShoeSampleQuickbar selected={project.model ? null : sampleDefinition.id} disabled={!ready || !!busy} onSelect={chooseSample} onDetails={() => setModal('samples')} />
+        {fit && <section className="footbed-fit-panel" aria-label="풋베드 맞춤 미리보기">
+          <div className="footbed-fit-heading">
+            <div><strong>풋베드 맞춤 미리보기</strong><p>{canUseFitPreset ? '오른발 조합 시험값으로 시작했습니다. 중앙과 좌우 단면을 확인하세요.' : '중앙과 좌우 단면을 보면서 위치와 기울기를 조정하세요.'}</p></div>
+            <button className="button button-outline" onClick={() => setFootbedFit(null)}>취소</button>
+            <button className="button button-primary" onClick={applyFootbedFit}>배치 적용</button>
+          </div>
+          <div className="footbed-fit-fields">
+            {(['앞뒤 X', '좌우 Y', '높이 Z'] as const).map((label, index) =>
+              <NumberField key={label} label={label} value={fit.position[index]} step={0.1} suffix="mm" onChange={value => {
+                const position: Vec3 = [...fit.position];
+                position[index] = value;
+                setFootbedFit({ ...fit, position });
+              }} />)}
+            <NumberField label="앞뒤 기울기" value={fit.rotation[1]} min={-180} max={180} step={0.1} suffix="°"
+              onChange={value => setFootbedFit({ ...fit, rotation: [fit.rotation[0], value, fit.rotation[2]] })} />
+          </div>
+          <div className="section-presets" role="group" aria-label="길이 방향 단면 선택">
+            {([['Y− 쪽', 39], ['중앙', 50], ['Y+ 쪽', 61]] as const).map(([label, percent]) =>
+              <button key={percent} aria-pressed={fit.section.enabled && fit.section.axis === 'y' && fit.section.percent === percent}
+                onClick={() => { setFootbedFit({ ...fit, section: { enabled: true, axis: 'y', percent } }); openInspector('section'); }}>{label}</button>)}
+          </div>
+        </section>}
         {comparison && <div className="comparison-banner" role="status"><span className="comparison-dot" /><div><strong>{comparison.version.name}<span> ↔ 현재 설계</span></strong><p>{comparisonLoading ? '저장본 모델을 준비하고 있습니다…' : `변경된 설정 ${comparisonChanges.length}개 · 단면·PNG·STL은 현재 설계 기준`}</p></div><button className="text-button" onClick={() => setModal('versions')}>변경값 보기</button><button className="icon-button" aria-label="버전 비교 종료" onClick={() => setComparison(null)}><X size={16} /></button></div>}
         <div className="viewport-shell" ref={stageRef}
           onDragEnter={e => { e.preventDefault(); if (e.dataTransfer.types.includes('Files')) { dragCount.current++; setIsDragging(true); } }}
@@ -611,12 +691,11 @@ export default function Home() {
               <button className="icon-button fullscreen-button" aria-label="전체 화면" title="전체 화면" onClick={() => void fullscreen()}><Maximize2 size={17} /></button></div>
           </div>
           <div className="viewport-canvas-area">
-            {ready && <LastViewport project={project} onModelInfo={modelChanged} onError={reportError}
+            {ready && <LastViewport project={viewportProject} onModelInfo={modelChanged} onError={reportError}
               measure={measure} onMeasure={measurementChanged} resetToken={resetToken} screenshotToken={screenshotToken} onModelLoaded={modelLoaded} onRenderMode={setRenderMode} onCaptureReady={captureReady}
               onLastInfo={setLastInfo} onLastError={reportLastError} onLastLoaded={lastLoaded} onLastLoading={setLastLoading} onSection={setSectionResult} onStlReady={stlReady}
               comparisonProject={comparison?.project ?? null} onComparisonLoading={setComparisonLoading} onComparisonError={reportComparisonError} />}
             <div className="viewport-top-label"><span className="view-dot" /><span>{VIEWS.find(v => v.key === settings.view)?.axis}</span><span className="label-divider" />{settings.orthographic || settings.view !== 'iso' ? '정사영' : '원근 뷰'}{renderMode === 'software' && <span title="이 브라우저에서는 3D 형상을 호환 모드로 표시합니다"> · 호환 렌더링</span>}</div>
-            {!project.model && <div className="sample-label">{sampleDefinition.englishName.toUpperCase()}<span>신발 개념 샘플 · 제조 검증 전</span></div>}
             {(project.last.enabled || comparison) && <div className="model-comparison-legend"><span className="shoe-legend-dot" />현재 신발{project.last.enabled && <><span className="last-legend-dot" />{lastName}</>}{comparison && <><span className="comparison-dot" />저장본</>}</div>}
             {(!ready || busy) && <div className="loading-overlay"><Loader2 className="spin" size={24} /><span>{busy || '작업 공간을 준비하는 중'}</span></div>}
             {isDragging && <div className="drop-overlay"><Upload size={34} /><strong>여기에 파일을 놓으세요</strong><span>3D 모델 · 프로젝트 · {PLANE_LABELS[selectedPlane].name} 참조 이미지</span></div>}
@@ -628,25 +707,32 @@ export default function Home() {
           <div className="viewport-footer"><span className="mouse-hint"><Move size={13} />드래그: 회전<span>·</span>휠: 확대<span>·</span>우클릭: 이동</span>
             <span className="touch-hint">한 손가락: 회전 · 두 손가락: 확대·이동</span><span className="unit-indicator">단위 <b>mm</b></span></div>
         </div>
-        <div className="bottom-strip"><div className="strip-title"><span className="eyebrow">REFERENCE VIEWS</span><button className="reference-capture-trigger" onClick={() => setModal('capture')} disabled={!ready || !!busy || !captureAvailable}><Camera size={14} />참조 이미지 캡처</button></div>
-          <div className="reference-tiles">{PLANE_KEYS.map(key => <button key={key} className={`reference-tile ${settings.view === key ? 'active' : ''}`}
-            onClick={() => { updateSettings({ view: key }); setSelectedPlane(key); }} aria-label={`${PLANE_LABELS[key].name} 시점으로 보기`}>
-            <span className="tile-image"><PlaneThumbnail plane={key} project={project} /></span><span className="tile-name">{PLANE_LABELS[key].name}<small>{PLANE_LABELS[key].axis}</small></span><ArrowUpRight size={14} />
-          </button>)}</div>
-        </div>
-        <footer className="workspace-status"><span className={`save-status ${draftStatus}`}><span />{draftStatus === 'saved' ? '이 브라우저에 자동 저장됨' : draftStatus === 'saving' ? '작업 저장 중' : '자동 저장 불가 · 파일로 저장하세요'}</span>
-          <span>마지막 변경은 공유본에 자동 반영되지 않습니다</span></footer>
+        <details className="bottom-strip reference-preview">
+          <summary>참조 이미지 미리보기</summary>
+          <div className="reference-tiles">{PLANE_KEYS.map(key => <figure key={key} className="reference-tile">
+            <span className="tile-image"><PlaneThumbnail plane={key} project={project} /></span>
+            <figcaption className="tile-name">{PLANE_LABELS[key].name}<small>{PLANE_LABELS[key].axis}</small></figcaption>
+          </figure>)}</div>
+        </details>
       </main>
       <aside id="inspector-panel" className={`inspector-panel ${mobilePanel === 'settings' ? 'mobile-open' : ''}`} aria-label="보기 및 정렬 설정">
         <div className="panel-top">
           <PanelVisibilityButton side="right" expanded={!collapsedPanels.settings} controls="inspector-panel-content" className="desktop-only" onClick={() => togglePanel('settings')} />
           <PanelVisibilityButton side="right" expanded={mobilePanel === 'settings'} controls="inspector-panel-content" className="mobile-only" onClick={() => setMobilePanel(null)} />
-          <span className="eyebrow">INSPECTOR</span></div>
+          <span className="eyebrow">설정</span></div>
         <div id="inspector-panel-content" className="panel-body">
         <div className="inspector-tabs" role="group" aria-label="설정 종류"><button aria-label="보기 설정" className={inspector === 'view' ? 'active' : ''} onClick={() => setInspector('view')}>보기</button>
           <button aria-label="모델 정렬" className={inspector === 'transform' ? 'active' : ''} onClick={() => setInspector('transform')}>정렬</button>
           <button className={inspector === 'section' ? 'active' : ''} onClick={() => { setInspector('section'); updateSettings({ section: { ...settings.section, enabled: true } }); }}>단면</button>
           <button aria-label="치수 편집" className={inspector === 'shape' ? 'active' : ''} onClick={() => setInspector('shape')}>치수</button></div>
+        {inspector === 'view' && <p className="inspector-target">선택한 이미지 · {PLANE_LABELS[selectedPlane].name}</p>}
+        {inspector === 'transform' && <p className="inspector-target">선택한 모델 · {activeModel === 'last' ? lastName : modelName}</p>}
+        {inspector === 'view' && selected.image && <div className="cal-tools">
+          <button className="button button-primary" onClick={() => setModal('calibrate')}><Ruler size={15}/>{selected.imageWidthMm ? '실측 다시 보정' : '이미지 실측 보정'}</button>
+          {selected.imageWidthMm && <button className="button button-outline" onClick={() => {
+            updatePlane(selectedPlane, {imageWidthMm: undefined}); notify('기준 프레임에 맞췄습니다.');
+          }}>자동 크기로 복원</button>}
+        </div>}
         {inspector === 'view' ? <>
           <section className="inspector-section"><h2>평면 배치<span className="subtle-icon"><Layers size={15} /></span></h2>
             <RangeField label="면 간격" value={settings.gap} max={120} unit="mm" onChange={gap => updateSettings({ gap })} />
@@ -666,7 +752,7 @@ export default function Home() {
             <button className="selected-image" onClick={() => selectImage(selectedPlane)} disabled={!!busy}><span className="selected-image-preview"><PlaneThumbnail plane={selectedPlane} project={project} /></span>
               <span>{selected.image ? '이미지 교체' : '이미지 불러오기'}<small>{selected.image?.name ?? 'PNG · JPG · WebP'}</small></span><Upload size={15} /></button>
             <div className="image-actions"><button className={selected.flip ? 'selected' : ''} aria-pressed={selected.flip} onClick={() => updatePlane(selectedPlane, { flip: !selected.flip })}><FlipHorizontal2 size={14} />좌우 반전</button>
-              {selected.image && <button onClick={() => updatePlane(selectedPlane, { image: null })}><X size={14} />제거</button>}</div>
+              {selected.image && <button onClick={() => updatePlane(selectedPlane, { image: null, imageWidthMm: undefined })}><X size={14} />제거</button>}</div>
           </section>
           <section className="inspector-section"><h2>화면 표시</h2><Toggle label="바닥 그리드" checked={settings.grid} onChange={grid => updateSettings({ grid })} />
             <Toggle label="XYZ 좌표축" checked={settings.axes} onChange={axes => updateSettings({ axes })} />
@@ -678,6 +764,10 @@ export default function Home() {
           <section className="inspector-section"><h2>정렬할 모델</h2><div className="model-target-tabs" role="group" aria-label="정렬 대상">
             <button className={!editingLast ? 'active' : ''} aria-pressed={!editingLast} onClick={() => setActiveModel('shoe')}>신발</button><button className={editingLast ? 'active' : ''} aria-pressed={editingLast} disabled={!project.last.enabled} onClick={() => setActiveModel('last')}>라스트</button></div>
             <p className="section-description">{editingLast ? lastName : modelName}</p></section>
+          <PhysicalSize key={JSON.stringify([editingLast, editingLast ? lastName : modelName, target.units, target.up, target.rotation, target.scale])}
+            dimensions={targetInfo?.dimensions} scale={target.scale}
+            disabled={!ready || !!busy || !!fit || (editingLast && lastLoading)}
+            apply={scale => { updateTarget({ scale }); notify((editingLast ? '라스트' : '신발') + ' 실측 사이즈를 적용했습니다.'); }} />
           <section className="inspector-section"><h2>원본 좌표계<span className="subtle-icon"><Box size={15} /></span></h2>
             <div className="select-row"><label>파일 단위<select value={target.units} onChange={e => updateTarget({ units: e.target.value as SceneSettings['modelUnits'] })}>
               <option value="mm">밀리미터 (mm)</option><option value="cm">센티미터 (cm)</option><option value="m">미터 (m)</option><option value="in">인치 (in)</option></select></label></div>
@@ -701,9 +791,9 @@ export default function Home() {
             {!!targetInfo?.triangles && <p className="section-description">{targetInfo.triangles.toLocaleString('ko-KR')} triangles</p>}
             <button className="button button-outline reset-transform" onClick={() => updateTarget({ position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 })}><RotateCcw size={14} />정렬값 초기화</button>
           </section>
-        </> : inspector === 'section' ? <SectionPanel settings={settings.section} result={sectionResult} hasLast={project.last.enabled} onChange={patch => updateSettings({ section: { ...settings.section, ...patch } })} /> : <>
+        </> : inspector === 'section' ? <SectionPanel settings={viewportProject.settings.section} result={sectionResult} hasLast={project.last.enabled} onChange={patch => fit ? setFootbedFit({ ...fit, section: { ...fit.section, ...patch } }) : updateSettings({ section: { ...settings.section, ...patch } })} /> : <>
           <section className="inspector-section"><h2>신발 샘플 치수<span className="unit-label">mm</span></h2>
-            {project.model ? <><p className="section-description">부위별 편집은 내장 신발 5종에서 사용할 수 있습니다. 가져온 파일은 ‘정렬’에서 이동·회전·균일 배율을 조절하세요.</p><button className="button button-outline full-width" onClick={() => setModal('samples')}>신발 샘플 고르기</button></> : <>
+            {project.model ? <><p className="section-description">가져온 파일은 ‘정렬’에서 이동·회전·균일 배율을 조절하세요.</p></> : <>
               <p className="section-description">{sampleDefinition.name}의 길이와 부위별 변화를 조절합니다. 샘플 종류를 바꿔도 조절값은 유지됩니다.</p>
               <div className="shape-fields">{SHAPE_FIELDS.map(field => <NumberField key={field.key} label={field.label} suffix="mm" value={settings.sampleShape[field.key]} min={SAMPLE_SHAPE_LIMITS[field.key][0]} max={SAMPLE_SHAPE_LIMITS[field.key][1]} step={1} onChange={value => updateSettings({ sampleShape: { ...settings.sampleShape, [field.key]: value } })} />)}</div>
               <p className="shape-field-note">길이는 목표값, 폭·높이는 기본 샘플 대비 부위별 최대 변화량입니다. +는 확대, −는 축소이며 주변으로 부드럽게 이어집니다. ‘정렬’의 배율은 추가 적용됩니다. 최종 단면 치수는 단면 검사에서 확인하세요.</p>
@@ -722,6 +812,12 @@ export default function Home() {
     </div>
     {mobilePanel && <button className="mobile-scrim" aria-label="패널 닫기" onClick={() => setMobilePanel(null)} />}
     {notice && <div className={`toast ${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}>{notice.type === 'success' ? <Check size={17} /> : <CircleHelp size={17} />}<span>{notice.message}</span><button aria-label="알림 닫기" onClick={() => setNotice(null)}><X size={15} /></button></div>}
+    {modal === 'calibrate' && selected.image && <Dialog open wide title={PLANE_LABELS[selectedPlane].name + ' 이미지 실측 보정'} onClose={() => setModal(null)}>
+      <ImageCalibration plane={selected} axis={PLANE_LABELS[selectedPlane].axis} dimensions={settings.dimensions} apply={imageWidthMm => {
+        updatePlane(selectedPlane, {imageWidthMm, visible: true}); setModal(null);
+        notify(PLANE_LABELS[selectedPlane].name + ' 이미지의 실측 크기를 적용했습니다.');
+      }}/>
+    </Dialog>}
     <Dialog open={modal === 'share'} title="같은 형상을, 함께 검토하세요" onClose={() => setModal(null)}>
       <p className="dialog-description">참조 이미지, 신발과 라스트 모델, 각각의 정렬값을 하나의 프로젝트로 저장합니다.</p>
       <div className="share-preview"><span className="share-icon"><Box size={28} strokeWidth={1.3} /></span><div><strong>{project.title}</strong><p>{modelName}<span>참조 이미지 {importedCount}개</span></p></div></div>
@@ -732,18 +828,19 @@ export default function Home() {
       </div>
       <div className="share-section file-share"><div><h3><FileJson size={17} />프로젝트 파일</h3><p>이미지와 모델을 포함한 파일을 전달할 수도 있습니다.</p></div><button className="button button-outline" onClick={exportFile}><Download size={16} />파일 저장</button></div>
     </Dialog>
-    <Dialog open={modal === 'help'} title={`${APP_NAME} 사용 가이드`} onClose={() => setModal(null)}>
-      <p className="dialog-description">네 방향의 이미지, 신발, 라스트를 같은 좌표계에서 검토합니다.</p>
-      <ol className="guide-steps"><li><span>01</span><div><h3>신발과 라스트를 함께 배치합니다</h3><p>신발 5종을 선택하거나 신발 파일을 불러온 뒤, ‘라스트 불러오기’로 신골을 별도로 추가하세요. 오른쪽 ‘정렬’에서 두 모델의 위치·회전·배율을 각각 맞추고 ‘보기’에서 불투명도를 조절합니다. 실제 파일의 단위와 위쪽 축도 확인하세요.</p></div></li>
-        <li><span>02</span><div><h3>네 방향 이미지를 참조면에 적용합니다</h3><p>‘PNG 저장’에서 측면·윗면·정면·후면을 생성하고 ‘4면 참조로 적용’을 누르면 캡처 위치와 크기에 맞춰 네 면이 배치됩니다. 개별 PNG와 ZIP으로 저장하거나 직접 준비한 정사영 이미지를 넣을 수도 있습니다.</p></div></li>
+    <Dialog open={modal === 'help'} title={`${APP_NAME} 사용 가이드 · v${APP_VERSION}`} onClose={() => setModal(null)}>
+      <p className="dialog-description">여섯 방향의 이미지, 신발, 라스트를 같은 좌표계에서 검토합니다.</p>
+      <div className="guide-resource-links">
+        <button className="button button-outline" onClick={() => setModal('dimensions')}>예제 기준 치수표</button>
+        <button className="button button-outline" onClick={() => setModal('references')}>예제 참고 화면</button>
+      </div>
+      <ol className="guide-steps"><li><span>01</span><div><h3>신발과 라스트를 함께 배치합니다</h3><p>신발 파일을 불러온 뒤, ‘라스트 불러오기’로 신골을 별도로 추가하세요. 오른쪽 ‘정렬’에서 두 모델의 위치·회전·배율을 각각 맞추고 ‘보기’에서 불투명도를 조절합니다. 실제 파일의 단위와 위쪽 축도 확인하세요.</p></div></li>
+        <li><span>02</span><div><h3>참조 이미지를 등록합니다</h3><p>‘PNG 저장’에서 외측·윗면·정면·후면을 생성하고 ‘4면 참조로 적용’을 누르면 캡처 위치와 크기에 맞춰 네 면이 배치됩니다. 개별 PNG와 ZIP으로 저장하거나 내측과 바닥면을 포함한 여섯 방향의 정사영 이미지는 왼쪽 참조 이미지에서 직접 등록할 수 있습니다.</p></div></li>
         <li><span>03</span><div><h3>단면과 두 모델 사이 간격을 봅니다</h3><p>오른쪽 ‘단면’에서 X·Y·Z 방향과 절단 위치를 선택하세요. 신발과 라스트의 단면 윤곽, 단면 안의 최소 경계 간격을 확인할 수 있습니다. 이 값은 전체 표면 간격이나 착화 적합성을 뜻하지 않습니다.</p></div></li>
-        <li><span>04</span><div><h3>샘플의 국부 치수를 조절합니다</h3><p>오른쪽 ‘치수’에서 길이·발볼 폭·뒤꿈치 폭·앞코 높이·발등 높이를 편집하세요. 내장 신발 5종에 적용되며, 수정한 현재 모델은 STL로 내보낼 수 있습니다. 불러온 파일과 라스트는 이 편집의 대상이 아닙니다.</p></div></li>
+        <li><span>04</span><div><h3>샘플의 국부 치수를 조절합니다</h3><p>오른쪽 ‘치수’에서 길이·발볼 폭·뒤꿈치 폭·앞코 높이·발등 높이를 편집하세요. 개념 샘플에 적용되며, 수정한 현재 모델은 STL로 내보낼 수 있습니다. 불러온 파일과 라스트는 이 편집의 대상이 아닙니다.</p></div></li>
         <li><span>05</span><div><h3>설계안을 저장하고 비교·공유합니다</h3><p>상단 ‘버전’에서 이름을 붙여 저장한 뒤 ‘겹쳐 비교’로 보라색 저장본과 현재 설계를 비교하세요. 버전을 불러오기 전 작업은 자동 백업됩니다. 버전 목록은 이 브라우저에 보관되며, 다른 사람에게는 ‘공유’ 링크나 프로젝트 파일로 현재 설계를 전달하세요.</p></div></li></ol>
       <div className="guide-note"><Ruler size={18} /><p>거리 측정은 모델 표면의 두 점 사이 직선거리입니다. 둘레·곡면 길이나 착화 적합성을 판정하지 않습니다.</p></div>
-      <div className="guide-note"><ImageIcon size={18} /><p>기본 이미지는 제공된 치수표의 도면 영역입니다. 신발 5종은 독립적인 개념 샘플이며, 참조 사진이나 실제 라스트를 복원한 형상이 아닙니다.</p></div>
-    </Dialog>
-    <Dialog open={modal === 'samples'} title="신발 샘플 컬렉션 · 5종" onClose={() => setModal(null)} wide>
-      <ShoeSampleGallery selected={project.model ? null : sampleDefinition.id} disabled={!ready || !!busy} onSelect={chooseSample} />
+      <div className="guide-note"><ImageIcon size={18} /><p>기본 이미지는 제공된 치수표의 도면 영역입니다. 내장 신발은 개념 샘플이며, 참조 사진이나 실제 라스트를 복원한 형상이 아닙니다.</p></div>
     </Dialog>
     <Dialog open={modal === 'versions'} title="설계 버전 · 저장과 비교" onClose={() => setModal(null)} wide>
       {modal === 'versions' && <DesignVersionsPanel project={project} canSave={ready && !busy && captureAvailable && !lastLoading} comparison={comparison} onRestore={restoreDesign} onCompare={compareVersion} onStopComparison={() => setComparison(null)} />}
@@ -758,7 +855,7 @@ export default function Home() {
     <Dialog open={modal === 'references'} title="요청 참고 화면" onClose={() => setModal(null)} wide>
       <p className="dialog-description">제공하신 원본 자료입니다. 치수표 이미지는 기준 프레임과 수치 조회에 반영했습니다. 실제 라스트 비교에는 3D 파일을 불러오세요.</p>
       <h3 className="source-section-title">네 방향 치수표</h3>
-      <div className="reference-gallery">{PLANE_KEYS.map(key => <figure key={key}><a href={`/references/dimensions-${key}.png`} target="_blank" rel="noreferrer"><img src={`/references/dimensions-${key}.png`} alt={`${PLANE_LABELS[key].name} 원본 치수표`} loading="lazy" /></a><figcaption>{PLANE_LABELS[key].name} · 원본 치수표</figcaption></figure>)}</div>
+      <div className="reference-gallery">{EXAMPLE_PLANES.map(key => <figure key={key}><a href={`/references/dimensions-${key}.png`} target="_blank" rel="noreferrer"><img src={`/references/dimensions-${key}.png`} alt={`${PLANE_LABELS[key].name} 원본 치수표`} loading="lazy" /></a><figcaption>{PLANE_LABELS[key].name} · 원본 치수표</figcaption></figure>)}</div>
       <h3 className="source-section-title">다측면 배치와 라스트 참고</h3>
       <div className="reference-gallery">{[1, 2, 3, 4, 5].map(n => <figure key={n}><img src={`/references/reference-${n}.png`} alt={n <= 3 ? `제공된 다측면 뷰 참고 ${n}` : `제공된 라스트 참고 ${n - 3}`} loading="lazy" /><figcaption>{n <= 3 ? `다측면 뷰 0${n}` : `라스트 0${n - 3}`}</figcaption></figure>)}</div>
     </Dialog>

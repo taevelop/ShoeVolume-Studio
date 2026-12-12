@@ -1,4 +1,4 @@
-import type { PlaneKey, Vec3 } from './project';
+import type { StandardReferenceView, Vec3 } from './project';
 
 // Changed: one capture contract is shared by the viewer, preview UI, and ZIP export.
 export type CaptureBackground = 'white' | 'transparent';
@@ -9,7 +9,7 @@ export interface ReferenceCaptureOptions {
 }
 
 export interface ReferenceCaptureImage {
-  view: PlaneKey;
+  view: StandardReferenceView;
   blob: Blob;
   width: number;
   height: number;

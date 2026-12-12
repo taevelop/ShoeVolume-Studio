@@ -1,4 +1,4 @@
-import { createDefaultProject, type ImageAsset, type LastProject, type PlaneKey } from './project';
+import { createDefaultProject, type ImageAsset, type LastProject, type StandardReferenceView } from './project';
 import { REFERENCE_DIMENSIONS } from './reference-data';
 
 export const REFERENCE_IMAGE_NOTE = '치수표의 외곽 범위를 기준 치수에 맞춰 등록한 참고 이미지입니다. 검증된 CAD 형상이나 실제 3D 단면은 아닙니다.';
@@ -11,7 +11,7 @@ interface ReferenceImageSpec {
   clockwise?: boolean;
 }
 
-const REFERENCE_IMAGES: Record<PlaneKey, ReferenceImageSpec> = {
+const REFERENCE_IMAGES: Record<StandardReferenceView, ReferenceImageSpec> = {
   side: {
     source: '/references/dimensions-side.png',
     name: 'SHOOB F240 · 측면 등록 참고.png',
@@ -83,13 +83,13 @@ async function rasterizeReference(spec: ReferenceImageSpec): Promise<ImageAsset>
   }
 }
 
-let referenceAssets: Promise<Record<PlaneKey, ImageAsset>> | undefined;
+let referenceAssets: Promise<Record<StandardReferenceView, ImageAsset>> | undefined;
 
-function getReferenceAssets(): Promise<Record<PlaneKey, ImageAsset>> {
+function getReferenceAssets(): Promise<Record<StandardReferenceView, ImageAsset>> {
   if (!referenceAssets) {
-    const entries = Object.entries(REFERENCE_IMAGES) as [PlaneKey, ReferenceImageSpec][];
+    const entries = Object.entries(REFERENCE_IMAGES) as [StandardReferenceView, ReferenceImageSpec][];
     referenceAssets = Promise.all(entries.map(async ([key, spec]) => [key, await rasterizeReference(spec)] as const))
-      .then((images) => Object.fromEntries(images) as Record<PlaneKey, ImageAsset>)
+      .then((images) => Object.fromEntries(images) as Record<StandardReferenceView, ImageAsset>)
       .catch((error: unknown) => { referenceAssets = undefined; throw error; });
   }
   return referenceAssets;
@@ -100,7 +100,7 @@ export async function createReferenceProject(): Promise<LastProject> {
   const images = await getReferenceAssets();
   const project = createDefaultProject();
   project.settings.dimensions = [REFERENCE_DIMENSIONS.length, REFERENCE_DIMENSIONS.width, REFERENCE_DIMENSIONS.height];
-  for (const key of Object.keys(REFERENCE_IMAGES) as PlaneKey[]) {
+  for (const key of Object.keys(REFERENCE_IMAGES) as StandardReferenceView[]) {
     project.planes[key].image = { ...images[key] };
   }
   return project;
