@@ -877,3 +877,20 @@ img { max-width: 100%; }
 .cal-lens::before,.cal-lens::after { content:''; position:absolute; z-index:1; background:#1653d6; box-shadow:0 0 0 1px #ffffff88; }
 .cal-lens::before { left:50%; top:0; height:100%; width:1px; }
 .cal-lens::after { top:50%; left:0; width:100%; height:1px; }
+
+.grade { color: #334967; font-size: 14px; }
+.grade p, .grade-summary { margin: 14px 0; line-height: 1.55; }
+.grade-summary strong { color: #1558cd; }
+.grade .cal-switch { flex-wrap: wrap; }
+.grade-stage { display: flex; align-items: center; justify-content: center; background: #edf3fb; border-radius: 10px; padding: 36px; }
+.grade-image { position: relative; max-width: 100%; user-select: none; }
+.grade-image img { display: block; max-height: 34dvh; width: auto; max-width: 100%; height: auto; }
+.grade-image > img:first-child { opacity: .22; }
+.grade-image .grade-after { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .91; }
+.grade .grade-guide, .grade-mid { position: absolute; top: -6px; bottom: -6px; width: 26px; margin-left: -13px; padding: 0; border: 0; background: transparent; cursor: ew-resize; touch-action: none; }
+.grade .grade-guide::before { content:''; position: absolute; top:0; bottom:0; left:50%; border-left:2px solid #145ad7; box-shadow: 0 0 0 1px #fff9; }
+.grade .grade-guide span { position: absolute; left:50%; top:-21px; transform:translateX(-50%); white-space:nowrap; color:white; background:#145ad7; border-radius:5px; padding:3px 8px; font-size:12px; }
+.grade .grade-mid { pointer-events:none; width:1px; margin:0; border-left:1px dashed #415471; }
+.grade-origin { position: absolute; inset:0; border: 1px dashed #445b7b; pointer-events:none; }
+.grade-key { display:block; font-size:12px; color:#526483; }
+.grade-result { position:absolute; top:0; bottom:-12px; border-left:2px solid #008564; pointer-events:none; }

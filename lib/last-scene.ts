@@ -774,6 +774,7 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
   function sizeReference(ref: ReferencePlane, img: {width: number; height: number}) {
     const plane = project!.planes[ref.key];
     const [width,height] = imageSize(img.width/img.height, ...referenceSize(ref.key), plane.imageWidthMm);
+    ref.image.position.x = plane.imageOffsetMm ?? 0;
     ref.image.scale.set(plane.flip ? -width : width, height, 1);
   }
 

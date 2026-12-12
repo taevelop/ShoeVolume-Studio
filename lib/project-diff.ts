@@ -96,6 +96,7 @@ export function compareProjects(before: LastProject, after: LastProject): Projec
     const firstPlane = before.planes[view], secondPlane = after.planes[view], label = PLANE_LABELS[view].name;
     asset(`planes.${view}.image`, `${label} 이미지`, firstPlane.image, secondPlane.image, '이미지 없음');
     flag(`planes.${view}.visible`, `${label} 참조면 표시`, firstPlane.visible, secondPlane.visible);
+    number(`planes.${view}.imageOffsetMm`, `${label} 이미지 수평 위치`, firstPlane.imageOffsetMm ?? 0, secondPlane.imageOffsetMm ?? 0, 'mm');
     const widthText = (n?: number) => n === undefined ? '자동' : n.toFixed(4) + ' mm';
     text(`planes.${view}.imageWidthMm`, `${label} 이미지 실측 폭`, widthText(firstPlane.imageWidthMm), widthText(secondPlane.imageWidthMm));
     flag(`planes.${view}.flip`, `${label} 좌우 반전`, firstPlane.flip, secondPlane.flip);

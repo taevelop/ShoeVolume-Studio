@@ -34,15 +34,7 @@ export function ImageCalibration({ plane, dimensions, axis, apply }: {
   }
   function auto() {
     if(!img.current || !iw) return;
-    const canvas=document.createElement('canvas');
-    const scale=Math.min(1,2048/Math.max(iw,ih));
-    const width=canvas.width=Math.max(1,Math.round(iw*scale));
-    const height=canvas.height=Math.max(1,Math.round(ih*scale));
-    const ctx=canvas.getContext('2d');
-    if(!ctx) return;
-    if(plane.flip){ctx.translate(width,0); ctx.scale(-1,1);}
-    ctx.drawImage(img.current,0,0,width,height);
-    const found=detectSpan(ctx.getImageData(0,0,width,height).data,width,height,vertical);
+    const found=bitmapSpan(img.current,plane.flip,vertical);
     if(!found){
       setMessage('윤곽이 불분명합니다. 단색 배경의 이미지로 바꾸거나 직접 두 점을 찍어 주세요.');
       return;
@@ -106,4 +98,17 @@ export function ImageCalibration({ plane, dimensions, axis, apply }: {
       '보정 후 이미지 전체 크기  '+result.width.toFixed(2)+' × '+result.height.toFixed(2)+' mm' : '거리와 선택한 점을 확인하세요. 이미지 가로·세로는 각각 0.01~10,000mm까지 가능합니다.' :
       '이미지 중심을 유지하고 가로와 세로를 같은 비율로 조정합니다.'}</p>
   </form>;
+}
+
+export function bitmapSpan(img:HTMLImageElement,flip:boolean,vertical:boolean) {
+    const iw=img.naturalWidth, ih=img.naturalHeight;
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(1,2048/Math.max(iw,ih));
+    const width=canvas.width=Math.max(1,Math.round(iw*scale));
+    const height=canvas.height=Math.max(1,Math.round(ih*scale));
+    const ctx=canvas.getContext('2d');
+    if(!ctx) return null;
+    if(flip){ctx.translate(width,0); ctx.scale(-1,1);}
+    ctx.drawImage(img,0,0,width,height);
+    return detectSpan(ctx.getImageData(0,0,width,height).data,width,height,vertical);
 }

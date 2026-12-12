@@ -43,6 +43,7 @@ export interface ImageAsset {
 
 export interface PlaneState {
   imageWidthMm?: number;
+  imageOffsetMm?: number;
   visible: boolean;
   flip: boolean;
   image: ImageAsset | null;

@@ -436,3 +436,13 @@ test('each of the six images retains its own width across save and reload', () =
   project.planes.front.imageWidthMm = 0;
   assert.throws(() => validateProject(project));
 });
+
+test('graded view offsets round trip independently',()=>{
+  const p=createDefaultProject();
+  p.planes.side.image={name:'view.png',dataUrl:png};
+  p.planes.side.imageWidthMm=256;
+  p.planes.side.imageOffsetMm=-2.75;
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p))).planes,p.planes);
+  p.planes.side.imageOffsetMm=Infinity;
+  assert.throws(()=>validateProject(p));
+});
