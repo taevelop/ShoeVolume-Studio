@@ -425,3 +425,14 @@ test('opens legacy four-view projects and preserves newly registered medial and 
     assert.equal(saved.settings.view, key);
   }
 });
+
+test('each of the six images retains its own width across save and reload', () => {
+  const project = createDefaultProject();
+  Object.values(project.planes).forEach((plane,i) => {
+    plane.image = {name:'view.png',dataUrl:png};
+    plane.imageWidthMm = 243.29+i;
+  });
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(project))).planes,project.planes);
+  project.planes.front.imageWidthMm = 0;
+  assert.throws(() => validateProject(project));
+});

@@ -853,3 +853,15 @@ img { max-width: 100%; }
 .size-preview span:first-child { text-align: left; }
 .size-preview strong { color: #1955bc; }
 .physical-size .button { width: 100%; margin-top: 12px; }
+
+.cal-tools { margin: 12px 16px; display: grid; gap: 7px; }
+.cal-tools .button { font-size: 13px; }
+.calibrate { font-size: 14px; color: #243956; }
+.calibrate p { margin: 14px 0; line-height: 1.55; }
+.cal-stage { display: flex; justify-content: center; align-items: center; background: #eaf0f8; padding: 12px; border-radius: 8px; }
+.cal-bitmap { position: relative; max-width: 100%; cursor: crosshair; user-select: none; touch-action: manipulation; }
+.cal-bitmap img { display: block; width: auto; height: auto; max-width: 100%; max-height: 49dvh; }
+.cal-bitmap svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.cal-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-top: 14px; font-variant-numeric: tabular-nums; }
+.cal-row label { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.cal-row input { width: 134px; padding: 8px; font-size: 16px; border: 1px solid #abbdd9; border-radius: 6px; background: white; }

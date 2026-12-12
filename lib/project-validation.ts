@@ -219,6 +219,7 @@ export function validateProject(input: unknown): LastProject {
     const plane = record(rawPlanes[key], `${key} 면`);
     planes[key] = {
       visible: boolean(plane.visible, '면 표시'),
+      ...(plane.image && plane.imageWidthMm !== undefined ? { imageWidthMm: numeric(plane.imageWidthMm, '이미지 실측 폭', 0.01, 10000) } : {}),
       flip: boolean(plane.flip, '이미지 좌우 반전'),
       image: plane.image === null ? null : validateImageAsset(plane.image),
     };

@@ -1,5 +1,6 @@
 'use client';
 
+import { ImageCalibration } from '../components/image-calibration';
 import { PhysicalSize } from '../components/physical-size';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties, ReactNode } from 'react';
@@ -76,7 +77,7 @@ const SHAPE_FIELDS: { key: keyof SampleShape; label: string }[] = [
   { key: 'toeHeightDelta', label: '앞코 높이 변화' },
   { key: 'instepHeightDelta', label: '발등 높이 변화' },
 ];
-type ModalKind = 'share' | 'help' | 'references' | 'dimensions' | 'capture' | 'versions' | 'reset' | null; // Changed
+type ModalKind = 'calibrate' | 'share' | 'help' | 'references' | 'dimensions' | 'capture' | 'versions' | 'reset' | null; // Changed
 type Notice = { message: string; type: 'success' | 'error' };
 type InspectorTab = 'view' | 'transform' | 'section' | 'shape'; // Changed
 
@@ -408,9 +409,9 @@ export default function Home() {
     await runTask('참조 이미지를 불러오는 중', async () => {
       const image = await readImageFile(file);
       const current = currentProject.current;
-      const next = { ...current, planes: { ...current.planes, [key]: { ...current.planes[key], image, visible: true } } };
+      const next = { ...current, planes: { ...current.planes, [key]: { ...current.planes[key], image, imageWidthMm: undefined, visible: true } } };
       checkProjectCapacity(next); setProject(next);
-      setSelectedPlane(key); notify(`${PLANE_LABELS[key].name} 이미지를 적용했습니다.`);
+      setSelectedPlane(key); openInspector('view'); notify(`${PLANE_LABELS[key].name} 이미지를 적용했습니다.`);
     });
   }
 
@@ -726,6 +727,12 @@ export default function Home() {
           <button aria-label="치수 편집" className={inspector === 'shape' ? 'active' : ''} onClick={() => setInspector('shape')}>치수</button></div>
         {inspector === 'view' && <p className="inspector-target">선택한 이미지 · {PLANE_LABELS[selectedPlane].name}</p>}
         {inspector === 'transform' && <p className="inspector-target">선택한 모델 · {activeModel === 'last' ? lastName : modelName}</p>}
+        {inspector === 'view' && selected.image && <div className="cal-tools">
+          <button className="button button-primary" onClick={() => setModal('calibrate')}><Ruler size={15}/>{selected.imageWidthMm ? '실측 다시 보정' : '이미지 실측 보정'}</button>
+          {selected.imageWidthMm && <button className="button button-outline" onClick={() => {
+            updatePlane(selectedPlane, {imageWidthMm: undefined}); notify('기준 프레임에 맞췄습니다.');
+          }}>자동 크기로 복원</button>}
+        </div>}
         {inspector === 'view' ? <>
           <section className="inspector-section"><h2>평면 배치<span className="subtle-icon"><Layers size={15} /></span></h2>
             <RangeField label="면 간격" value={settings.gap} max={120} unit="mm" onChange={gap => updateSettings({ gap })} />
@@ -745,7 +752,7 @@ export default function Home() {
             <button className="selected-image" onClick={() => selectImage(selectedPlane)} disabled={!!busy}><span className="selected-image-preview"><PlaneThumbnail plane={selectedPlane} project={project} /></span>
               <span>{selected.image ? '이미지 교체' : '이미지 불러오기'}<small>{selected.image?.name ?? 'PNG · JPG · WebP'}</small></span><Upload size={15} /></button>
             <div className="image-actions"><button className={selected.flip ? 'selected' : ''} aria-pressed={selected.flip} onClick={() => updatePlane(selectedPlane, { flip: !selected.flip })}><FlipHorizontal2 size={14} />좌우 반전</button>
-              {selected.image && <button onClick={() => updatePlane(selectedPlane, { image: null })}><X size={14} />제거</button>}</div>
+              {selected.image && <button onClick={() => updatePlane(selectedPlane, { image: null, imageWidthMm: undefined })}><X size={14} />제거</button>}</div>
           </section>
           <section className="inspector-section"><h2>화면 표시</h2><Toggle label="바닥 그리드" checked={settings.grid} onChange={grid => updateSettings({ grid })} />
             <Toggle label="XYZ 좌표축" checked={settings.axes} onChange={axes => updateSettings({ axes })} />
@@ -805,6 +812,12 @@ export default function Home() {
     </div>
     {mobilePanel && <button className="mobile-scrim" aria-label="패널 닫기" onClick={() => setMobilePanel(null)} />}
     {notice && <div className={`toast ${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}>{notice.type === 'success' ? <Check size={17} /> : <CircleHelp size={17} />}<span>{notice.message}</span><button aria-label="알림 닫기" onClick={() => setNotice(null)}><X size={15} /></button></div>}
+    {modal === 'calibrate' && selected.image && <Dialog open wide title={PLANE_LABELS[selectedPlane].name + ' 이미지 실측 보정'} onClose={() => setModal(null)}>
+      <ImageCalibration plane={selected} axis={PLANE_LABELS[selectedPlane].axis} dimensions={settings.dimensions} apply={imageWidthMm => {
+        updatePlane(selectedPlane, {imageWidthMm, visible: true}); setModal(null);
+        notify(PLANE_LABELS[selectedPlane].name + ' 이미지의 실측 크기를 적용했습니다.');
+      }}/>
+    </Dialog>}
     <Dialog open={modal === 'share'} title="같은 형상을, 함께 검토하세요" onClose={() => setModal(null)}>
       <p className="dialog-description">참조 이미지, 신발과 라스트 모델, 각각의 정렬값을 하나의 프로젝트로 저장합니다.</p>
       <div className="share-preview"><span className="share-icon"><Box size={28} strokeWidth={1.3} /></span><div><strong>{project.title}</strong><p>{modelName}<span>참조 이미지 {importedCount}개</span></p></div></div>

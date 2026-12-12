@@ -1,3 +1,4 @@
+import { imageSize } from './image-calibration';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
@@ -770,10 +771,15 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     return result;
   }
 
+  function sizeReference(ref: ReferencePlane, img: {width: number; height: number}) {
+    const plane = project!.planes[ref.key];
+    const [width,height] = imageSize(img.width/img.height, ...referenceSize(ref.key), plane.imageWidthMm);
+    ref.image.scale.set(plane.flip ? -width : width, height, 1);
+  }
+
   function updateReferenceTexture(ref: ReferencePlane): void {
     if (!project) return;
     const revision = ++ref.revision;
-    const [horizontal, vertical] = referenceSize(ref.key);
     const asset = project.planes[ref.key].image;
     const url = asset?.dataUrl ?? createSampleReference(ref.key, project.settings.dimensions);
     new THREE.TextureLoader().load(url, (texture) => {
@@ -781,8 +787,7 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       const img = texture.image as { width: number; height: number };
-      const contain = Math.min(horizontal / img.width, vertical / img.height);
-      ref.image.scale.set(img.width * contain * (project!.planes[ref.key].flip ? -1 : 1), img.height * contain, 1);
+      sizeReference(ref, img);
       ref.image.material.map?.dispose();
       ref.image.material.map = texture;
       ref.image.material.needsUpdate = true;
@@ -807,7 +812,8 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
       ref.group.visible = state.visible;
       ref.image.material.opacity = project.settings.imageOpacity;
       ref.edge.material.opacity = Math.max(0.25, project.settings.imageOpacity * 0.9);
-      ref.image.scale.x = Math.abs(ref.image.scale.x) * (state.flip ? -1 : 1);
+      const bitmap = ref.image.material.map?.image as {width: number; height: number} | undefined;
+      if (bitmap) sizeReference(ref, bitmap);
       if (existed && previousProject?.planes[key].image?.dataUrl !== state.image?.dataUrl) updateReferenceTexture(ref);
       // Changed: translate the complete image frame; no cropping or rescaling of
       // captured content is needed when its physical frame dimensions are stored.
@@ -889,6 +895,12 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     const s = project.settings;
     applyCameraType();
     const box = getReferenceDisplayBounds(getReferenceFrame(s.dimensions, s.referenceCenter), s.gap);
+    for (const ref of references.values()) {
+      if (ref.group.visible && project.planes[ref.key].imageWidthMm) {
+        ref.group.updateMatrixWorld(true);
+        box.union(new THREE.Box3().setFromObject(ref.image));
+      }
+    }
     if (model && pose.visible) box.union(new THREE.Box3().setFromObject(pose));
     // Changed: fitting includes both visible model layers in the same workspace.
     if (lastLayerModel && lastPose.visible) box.union(new THREE.Box3().setFromObject(lastPose));
