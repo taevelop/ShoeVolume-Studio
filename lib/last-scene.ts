@@ -1,9 +1,11 @@
+import type { Probe } from './surface-points';
+import { imageSize } from './image-calibration';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PLANE_LABELS, createDefaultSampleShape, type LastProject, type ModelAsset, type ModelInfo, type PlaneKey, type SampleShape, type Vec3 } from './project';
+import { PLANE_KEYS, PLANE_LABELS, createDefaultSampleShape, type LastProject, type ModelAsset, type ModelInfo, type PlaneKey, type SampleShape, type Vec3 } from './project';
 import { createSampleLastGeometry, createSampleReference, disposeMaterial, disposeObject, textSprite } from './scene-geometry';
 import { SoftwareRenderer } from './scene-software-renderer';
 import { createShapedShoeSample } from './sample-shape';
@@ -38,6 +40,7 @@ interface SceneCallbacks {
 export interface LastSceneController {
   setProject: (project: LastProject) => void;
   setComparison: (project: LastProject | null) => void;
+  setProbe: (probe?:Probe)=>void;
   setMeasure: (enabled: boolean) => void;
   fit: () => void;
   screenshot: () => void;
@@ -504,11 +507,69 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     invalidate();
   }
 
+  let probe:Probe|undefined;
+  const marks=new THREE.Group();
+  scene.add(marks);
+  function syncPoints(){
+    for(const child of [...marks.children]) disposeObject(child);
+    if(probe && lastLayerModel && project?.last.enabled && lastPose.visible){
+      lastSourceAxis.updateWorldMatrix(true,true);
+      const m=lastSourceAxis.matrixWorld;
+      probe.matrix(m.toArray());
+      for(const p of project.last.points??[]){
+        const dot=new THREE.Mesh(new THREE.SphereGeometry(1.15,10,8),new THREE.MeshBasicMaterial({color:'#1449ec',depthTest:false}));
+        dot.position.fromArray(p.source).applyMatrix4(m);
+        dot.renderOrder=30;
+        marks.add(dot);
+        const label=textSprite(p.id,{height:7,color:'#123ba9',background:'#ffffff'});
+        label.position.copy(dot.position); label.position.z+=5;
+        label.renderOrder=31;
+        marks.add(label);
+      }
+    }
+    invalidate();
+  }
+  function setProbe(value?:Probe){
+    probe=value;
+    renderer.domElement.style.cursor=probe||measuring?'crosshair':'grab';
+    syncPoints();
+  }
+  const lastRay=new THREE.Raycaster();
+  function pickLast(e:PointerEvent,save=false){
+    if(!probe||!lastLayerModel||lastLayerLoading||!lastPose.visible||lastLayerLoadedRevision!==lastLayerRevision)return;
+    const rect=renderer.domElement.getBoundingClientRect();
+    camera.updateMatrixWorld(true);
+    lastRay.setFromCamera(new THREE.Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height),camera);
+    const hit=lastRay.intersectObject(lastLayerModel,true)[0];
+    if(!hit||!hit.face||hit.faceIndex==null||!(hit.object instanceof THREE.Mesh)){probe.hover(null);return;}
+    probe.hover(hit.point.toArray() as Vec3);
+    if(!save)return;
+    const meshes:THREE.Mesh[]=[];
+    lastLayerModel.traverse(o=>{if(o instanceof THREE.Mesh)meshes.push(o)});
+    const {a,b,c}=hit.face;
+    const triangle=new THREE.Triangle().setFromAttributeAndIndices(hit.object.geometry.attributes.position,a,b,c);
+    const weights=triangle.getBarycoord(hit.object.worldToLocal(hit.point.clone()),new THREE.Vector3());
+    if(!weights)return;
+    probe.save({source:lastSourceAxis.worldToLocal(hit.point.clone()).toArray() as Vec3,
+      mesh:meshes.indexOf(hit.object),face:hit.faceIndex,barycentric:weights.toArray() as Vec3});
+  }
+  let nextHover=0;
+  function hoverLast(e:PointerEvent){
+    if(!probe||e.buttons||performance.now()<nextHover)return;
+    nextHover=performance.now()+65;
+    pickLast(e);
+  }
+  function leaveLast(){probe?.hover(null)}
   function onPointerDown(event: PointerEvent): void {
     pointerStart = { x: event.clientX, y: event.clientY };
   }
 
   function onPointerUp(event: PointerEvent): void {
+    if(probe){
+      const start=pointerStart; pointerStart=null;
+      if(start && event.button===0 && Math.hypot(start.x-event.clientX,start.y-event.clientY)<=5)pickLast(event,true);
+      return;
+    }
     if (!measuring || !model || !pose.visible || !pointerStart || (event.pointerType === 'mouse' && event.button !== 0)) return;
     const moved = Math.hypot(pointerStart.x - event.clientX, pointerStart.y - event.clientY);
     pointerStart = null;
@@ -524,6 +585,8 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
   }
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
   renderer.domElement.addEventListener('pointerup', onPointerUp);
+  renderer.domElement.addEventListener('pointermove',hoverLast);
+  renderer.domElement.addEventListener('pointerleave',leaveLast);
   const onContextLost = (event: Event) => {
     event.preventDefault();
     callbacks.onError('3D 그래픽 연결이 중단되었습니다. 페이지를 새로고침해 주세요.');
@@ -640,6 +703,7 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
       child.castShadow = layer.opacity > 0.25 && !layer.wireframe;
       child.receiveShadow = true;
     });
+    syncPoints();
     const size = new THREE.Box3().setFromObject(lastPose).getSize(new THREE.Vector3());
     const dimensions = size.toArray().map((value) => Math.max(0, value)) as Vec3;
     const infoKey = dimensions.map((value) => value.toFixed(3)).join(',') + `:${lastLayerTriangles}:${lastLayerSample}`;
@@ -745,7 +809,8 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
 
   function referenceSize(key: PlaneKey): [number, number] {
     const [l, w, h] = project!.settings.dimensions;
-    return [key === 'side' || key === 'top' ? l : w, key === 'top' ? w : h];
+    const axis = PLANE_LABELS[key].axis;
+    return [axis === 'YZ' ? w : l, axis === 'XY' ? w : h];
   }
 
   function buildReference(key: PlaneKey): ReferencePlane {
@@ -769,10 +834,16 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     return result;
   }
 
+  function sizeReference(ref: ReferencePlane, img: {width: number; height: number}) {
+    const plane = project!.planes[ref.key];
+    const [width,height] = imageSize(img.width/img.height, ...referenceSize(ref.key), plane.imageWidthMm);
+    ref.image.position.x = plane.imageOffsetMm ?? 0;
+    ref.image.scale.set(plane.flip ? -width : width, height, 1);
+  }
+
   function updateReferenceTexture(ref: ReferencePlane): void {
     if (!project) return;
     const revision = ++ref.revision;
-    const [horizontal, vertical] = referenceSize(ref.key);
     const asset = project.planes[ref.key].image;
     const url = asset?.dataUrl ?? createSampleReference(ref.key, project.settings.dimensions);
     new THREE.TextureLoader().load(url, (texture) => {
@@ -780,8 +851,7 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       const img = texture.image as { width: number; height: number };
-      const contain = Math.min(horizontal / img.width, vertical / img.height);
-      ref.image.scale.set(img.width * contain * (project!.planes[ref.key].flip ? -1 : 1), img.height * contain, 1);
+      sizeReference(ref, img);
       ref.image.material.map?.dispose();
       ref.image.material.map = texture;
       ref.image.material.needsUpdate = true;
@@ -799,14 +869,15 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     }
     const frame = getReferenceFrame(project.settings.dimensions, project.settings.referenceCenter);
     const gap = project.settings.gap;
-    for (const key of ['side', 'top', 'front', 'rear'] as const) {
+    for (const key of PLANE_KEYS) {
       const existed = references.has(key);
       const ref = references.get(key) ?? buildReference(key);
       const state = project.planes[key];
       ref.group.visible = state.visible;
       ref.image.material.opacity = project.settings.imageOpacity;
       ref.edge.material.opacity = Math.max(0.25, project.settings.imageOpacity * 0.9);
-      ref.image.scale.x = Math.abs(ref.image.scale.x) * (state.flip ? -1 : 1);
+      const bitmap = ref.image.material.map?.image as {width: number; height: number} | undefined;
+      if (bitmap) sizeReference(ref, bitmap);
       if (existed && previousProject?.planes[key].image?.dataUrl !== state.image?.dataUrl) updateReferenceTexture(ref);
       // Changed: translate the complete image frame; no cropping or rescaling of
       // captured content is needed when its physical frame dimensions are stored.
@@ -888,10 +959,17 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     const s = project.settings;
     applyCameraType();
     const box = getReferenceDisplayBounds(getReferenceFrame(s.dimensions, s.referenceCenter), s.gap);
+    for (const ref of references.values()) {
+      if (ref.group.visible && project.planes[ref.key].imageWidthMm) {
+        ref.group.updateMatrixWorld(true);
+        box.union(new THREE.Box3().setFromObject(ref.image));
+      }
+    }
     if (model && pose.visible) box.union(new THREE.Box3().setFromObject(pose));
     // Changed: fitting includes both visible model layers in the same workspace.
     if (lastLayerModel && lastPose.visible) box.union(new THREE.Box3().setFromObject(lastPose));
     if (comparisonRoot) box.union(new THREE.Box3().setFromObject(comparisonRoot));
+    if (project.planes.bottom.visible) box.min.z = Math.min(box.min.z, (s.referenceCenter?.[2] ?? s.dimensions[2] / 2) - s.dimensions[2] / 2 - s.gap);
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     const radius = size.length() / 2;
@@ -899,19 +977,22 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
       iso: new THREE.Vector3(1.1, -1.6, 0.95),
       side: new THREE.Vector3(0, -1, 0),
       top: new THREE.Vector3(0, 0, 1),
+      medial: new THREE.Vector3(0, 1, 0),
+      bottom: new THREE.Vector3(0, 0, -1),
       front: new THREE.Vector3(1, 0, 0),
       rear: new THREE.Vector3(-1, 0, 0),
     };
     const direction = directions[s.view].normalize();
     const aspect = width / height;
     const distance = radius / Math.sin(THREE.MathUtils.degToRad(35 / 2)) * Math.max(1, 1 / aspect) * 1.06;
-    camera.up.set(0, s.view === 'top' ? 1 : 0, s.view === 'top' ? 0 : 1);
+    const horizontalView = s.view === 'top' || s.view === 'bottom';
+    camera.up.set(0, horizontalView ? 1 : 0, horizontalView ? 0 : 1);
     camera.position.copy(center).addScaledVector(direction, distance);
     camera.near = Math.max(0.01, radius / 1000);
     camera.far = Math.max(10000, distance * 100);
     if (camera instanceof THREE.OrthographicCamera) {
       const viewWidth = s.view === 'front' || s.view === 'rear' ? size.y : s.view === 'iso' ? radius * 2 : size.x;
-      const viewHeight = s.view === 'top' ? size.y : s.view === 'iso' ? radius * 1.55 : size.z;
+      const viewHeight = horizontalView ? size.y : s.view === 'iso' ? radius * 1.55 : size.z;
       orthoSpan = Math.max(viewHeight * 1.25, viewWidth * 1.25 / aspect);
       camera.zoom = 1;
     }
@@ -996,7 +1077,7 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
   function setMeasure(enabled: boolean): void {
     if (enabled === measuring) return;
     measuring = enabled;
-    renderer.domElement.style.cursor = enabled ? 'crosshair' : 'grab';
+    renderer.domElement.style.cursor = enabled || probe ? 'crosshair' : 'grab';
     clearMeasurement();
   }
 
@@ -1077,6 +1158,8 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     controls.dispose();
     renderer.domElement.removeEventListener('pointerdown', onPointerDown);
     renderer.domElement.removeEventListener('pointerup', onPointerUp);
+    renderer.domElement.removeEventListener('pointermove',hoverLast);
+    renderer.domElement.removeEventListener('pointerleave',leaveLast);
     renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
     disposeObject(scene);
     keyLight.shadow.dispose();
@@ -1088,5 +1171,5 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     comparisonSource = null;
   }
 
-  return { setProject, setComparison, setMeasure, fit, screenshot, captureReferences, exportStl, dispose };
+  return { setProject, setComparison, setProbe, setMeasure, fit, screenshot, captureReferences, exportStl, dispose };
 }

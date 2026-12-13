@@ -1,7 +1,7 @@
-import type { PlaneKey } from './project';
+import type { StandardReferenceView } from './project';
 import type { ReferenceCaptureImage } from './reference-capture-types';
 
-const VIEW_KEYS: readonly PlaneKey[] = ['side', 'top', 'front', 'rear'];
+const VIEW_KEYS: readonly StandardReferenceView[] = ['side', 'top', 'front', 'rear'];
 const MAX_UINT32 = 0xffffffff;
 const UTF8_FLAG = 0x0800;
 const encoder = new TextEncoder();
@@ -32,7 +32,7 @@ function modelBasename(modelName: string): string {
   return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(result) ? `model-${result}` : result;
 }
 
-export function referenceCaptureFilename(modelName: string, view: PlaneKey): string {
+export function referenceCaptureFilename(modelName: string, view: StandardReferenceView): string {
   if (!VIEW_KEYS.includes(view)) throw new Error('지원하지 않는 참조 이미지 방향입니다.');
   return `${modelBasename(modelName)}_${view}.png`;
 }

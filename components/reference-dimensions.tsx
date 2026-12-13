@@ -2,19 +2,19 @@
 
 import { useState } from 'react';
 import { ArrowUpRight, Ruler } from 'lucide-react';
-import type { PlaneKey } from '@/lib/project';
+import type { StandardReferenceView } from '@/lib/project';
 import {
   REFERENCE_DIMENSIONS, SIDE_POINTS, SECTIONS, REAR_LEVELS, REAR_GAPS, REAR_BLOCKS,
   REFERENCE_NOTES, REFERENCE_AMBIGUITIES, FRONT_REGISTRATION, TOP_REGISTRATION,
 } from '@/lib/reference-data';
 
-const titles: Record<PlaneKey, string> = { side: '측면 A–E', top: '탑뷰 단면', front: '정면 등록', rear: '후면 상세' };
+const titles: Record<StandardReferenceView, string> = { side: '측면 A–E', top: '탑뷰 단면', front: '정면 등록', rear: '후면 상세' };
 const mm = (n: number) => n.toFixed(2);
 const pct = (n: number) => `${Number((n * 100).toFixed(1))}%`;
 const statusLabels = { exact: '등록 기준', reference: '참고값', provisional: '임시값' };
 
 export default function ReferenceDimensions({ onApply }: { onApply: () => void }) {
-  const [view, setView] = useState<PlaneKey>('side');
+  const [view, setView] = useState<StandardReferenceView>('side');
   return <div className="dimension-content">
     <p className="dialog-description">제공하신 SHOOB F240 치수표의 전사값입니다. 신발 외곽의 기준이며, 라스트 자체의 실측 치수가 아닙니다. 모든 수치는 mm입니다.</p>
     <div className="dimension-summary">{[
@@ -24,7 +24,7 @@ export default function ReferenceDimensions({ onApply }: { onApply: () => void }
     ].map(([label, value]) => <div className="dimension-stat" key={label}><small>{label}</small><strong>{value}<span>mm</span></strong></div>)}</div>
     <button className="button button-outline" onClick={onApply}><Ruler size={15} />기준 프레임에 이 치수 적용</button>
     <p className="section-description">이미지 프레임만 253 × 105.31 × 79.4 mm로 설정합니다. 불러온 라스트 크기는 별도로 유지됩니다.</p>
-    <div className="dimension-tabs" role="group" aria-label="치수표 선택">{(Object.keys(titles) as PlaneKey[]).map(key =>
+    <div className="dimension-tabs" role="group" aria-label="치수표 선택">{(Object.keys(titles) as StandardReferenceView[]).map(key =>
       <button key={key} className={key === view ? 'active' : ''} aria-pressed={key === view} onClick={() => setView(key)}>{titles[key]}</button>,
     )}</div>
     <section className="dimension-section">

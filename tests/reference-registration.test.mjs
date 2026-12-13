@@ -206,3 +206,14 @@ test('applying PNGs changes only reference settings and images, preserving both 
     else globalThis.FileReader = originalFileReader;
   }
 });
+
+test('places medial and bottom images on opposing faces and preserves outward image orientation', () => {
+  const frame = getReferenceFrame([250, 100, 80], null);
+  const medial = getReferencePlanePose(frame, 'medial', 10);
+  const bottom = getReferencePlanePose(frame, 'bottom', 10);
+  nearVector(medial.position.toArray(), [0, 60, 40], 'medial plane center');
+  nearVector(bottom.position.toArray(), [0, 0, -10], 'bottom plane center');
+  nearVector(new THREE.Vector3(1, 0, 0).applyQuaternion(medial.quaternion).toArray(), [-1, 0, 0], 'medial image right');
+  nearVector(new THREE.Vector3(1, 0, 0).applyQuaternion(bottom.quaternion).toArray(), [-1, 0, 0], 'bottom image right');
+  nearVector(new THREE.Vector3(0, 1, 0).applyQuaternion(bottom.quaternion).toArray(), [0, 1, 0], 'bottom image up');
+});

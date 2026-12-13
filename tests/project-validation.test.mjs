@@ -408,3 +408,51 @@ test('rejects incomplete, non-finite, or out-of-range sample settings even with 
     }
   }
 });
+
+test('opens legacy four-view projects and preserves newly registered medial and bottom images', () => {
+  const legacy = createDefaultProject();
+  legacy.planes.side.image = { name: '기존 측면.png', dataUrl: png };
+  delete legacy.planes.medial;
+  delete legacy.planes.bottom;
+  const migrated = validateProject(legacy);
+  assert.deepEqual(migrated.planes.side, legacy.planes.side);
+  for (const key of ['medial', 'bottom']) {
+    assert.deepEqual(migrated.planes[key], { visible: false, flip: false, image: null });
+    migrated.planes[key] = { visible: true, flip: false, image: { name: key + '.png', dataUrl: png } };
+    migrated.settings.view = key;
+    const saved = validateProject(JSON.parse(JSON.stringify(migrated)));
+    assert.deepEqual(saved.planes[key], migrated.planes[key]);
+    assert.equal(saved.settings.view, key);
+  }
+});
+
+test('each of the six images retains its own width across save and reload', () => {
+  const project = createDefaultProject();
+  Object.values(project.planes).forEach((plane,i) => {
+    plane.image = {name:'view.png',dataUrl:png};
+    plane.imageWidthMm = 243.29+i;
+  });
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(project))).planes,project.planes);
+  project.planes.front.imageWidthMm = 0;
+  assert.throws(() => validateProject(project));
+});
+
+test('graded view offsets round trip independently',()=>{
+  const p=createDefaultProject();
+  p.planes.side.image={name:'view.png',dataUrl:png};
+  p.planes.side.imageWidthMm=256;
+  p.planes.side.imageOffsetMm=-2.75;
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p))).planes,p.planes);
+  p.planes.side.imageOffsetMm=Infinity;
+  assert.throws(()=>validateProject(p));
+});
+
+test('surface anchors survive project export, reject duplicate ids and bad weights',()=>{
+ const p=createDefaultProject();
+ p.last.enabled=true;p.last.side='right';
+ const a={source:[1,2,3],mesh:0,face:13,barycentric:[0.3,0.5,0.2],id:'P01',name:'뒤꿈치'};
+ p.last.points=[a];
+ assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p))).last,p.last);
+ p.last.points.push(a);assert.throws(()=>validateProject(p));
+ p.last.points=[{...a,barycentric:[1,1,1]}];assert.throws(()=>validateProject(p));
+});

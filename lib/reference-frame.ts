@@ -15,7 +15,7 @@ export function getReferenceFrame(dimensions: Vec3, referenceCenter: Vec3 | null
   return { center, size, bounds: new THREE.Box3().setFromCenterAndSize(center, size) };
 }
 
-// Changed: these image-plane bases are the inverse mapping of the four capture
+// Changed: these image-plane bases are the inverse mapping of the capture
 // cameras. Gap offsets the display plane only; image scale remains unchanged.
 export function getReferencePlanePose(frame: ReferenceFrame, key: PlaneKey, gap: number): { position: THREE.Vector3; quaternion: THREE.Quaternion } {
   const right = new THREE.Vector3();
@@ -24,8 +24,11 @@ export function getReferencePlanePose(frame: ReferenceFrame, key: PlaneKey, gap:
   let depth: number;
   if (key === 'side') {
     right.set(1, 0, 0); up.set(0, 0, 1); normal.set(0, -1, 0); depth = frame.size.y;
-  } else if (key === 'top') {
-    right.set(1, 0, 0); up.set(0, 1, 0); normal.set(0, 0, 1); depth = frame.size.z;
+  } else if (key === 'medial') {
+    right.set(-1, 0, 0); up.set(0, 0, 1); normal.set(0, 1, 0); depth = frame.size.y;
+  } else if (key === 'top' || key === 'bottom') {
+    const direction = key === 'top' ? 1 : -1;
+    right.set(direction, 0, 0); up.set(0, 1, 0); normal.set(0, 0, direction); depth = frame.size.z;
   } else {
     const direction = key === 'front' ? 1 : -1;
     right.set(0, direction, 0); up.set(0, 0, 1); normal.set(direction, 0, 0); depth = frame.size.x;

@@ -1,15 +1,15 @@
-import { MAX_ASSET_BYTES, type LastProject, type PlaneKey, type Vec3 } from './project';
+import { MAX_ASSET_BYTES, type LastProject, type StandardReferenceView, type Vec3 } from './project';
 import { validateProject } from './project-validation';
 import type { ReferenceCaptureImage } from './reference-capture-types';
 import { referenceCaptureFilename } from './reference-download';
 
-const VIEW_KEYS: readonly PlaneKey[] = ['side', 'top', 'front', 'rear'];
+const VIEW_KEYS: readonly StandardReferenceView[] = ['side', 'top', 'front', 'rear'];
 const same = (first: number, second: number) => Math.abs(first - second) <= Math.max(1e-6, Math.abs(first) * 1e-8, Math.abs(second) * 1e-8);
 
 export interface ReferenceRegistrationPlan {
   dimensions: Vec3;
   referenceCenter: Vec3;
-  captures: Record<PlaneKey, ReferenceCaptureImage>;
+  captures: Record<StandardReferenceView, ReferenceCaptureImage>;
 }
 
 // Changed: registration uses physical camera frames, including their padding.
@@ -18,7 +18,7 @@ export function planReferenceRegistration(captures: ReferenceCaptureImage[]): Re
   if (!Array.isArray(captures) || captures.length !== 4) {
     throw new Error('측면·윗면·정면·후면 이미지를 각각 한 장씩 캡처해 주세요.');
   }
-  const byView = {} as Record<PlaneKey, ReferenceCaptureImage>;
+  const byView = {} as Record<StandardReferenceView, ReferenceCaptureImage>;
   for (const capture of captures) {
     if (!capture || !VIEW_KEYS.includes(capture.view) || byView[capture.view]) {
       throw new Error('중복되거나 지원하지 않는 참조 이미지 방향이 있습니다. 네 방향을 다시 캡처해 주세요.');

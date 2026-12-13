@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
-import type { PlaneKey, Vec3 } from './project';
+import type { StandardReferenceView, Vec3 } from './project';
 import type { ReferenceCaptureImage, ReferenceCaptureOptions } from './reference-capture-types';
 import { SoftwareRenderer } from './scene-software-renderer';
 
 export interface ReferenceCaptureFrame {
-  view: PlaneKey;
+  view: StandardReferenceView;
   width: number;
   height: number;
   frameWidthMm: number;
@@ -19,7 +19,7 @@ export interface ReferenceCapturePlan {
   frames: ReferenceCaptureFrame[];
 }
 
-const CAPTURE_VIEWS: readonly PlaneKey[] = ['side', 'top', 'front', 'rear'];
+const CAPTURE_VIEWS: readonly StandardReferenceView[] = ['side', 'top', 'front', 'rear'];
 const SOFTWARE_TRIANGLE_LIMIT = 200_000;
 
 // Changed: all views use one exact scale; integer-pixel rounding expands the
@@ -48,7 +48,7 @@ export function planReferenceCapture(bounds: THREE.Box3, maxSize: 1024 | 2048): 
 export function createReferenceCamera(plan: ReferenceCapturePlan, frame: ReferenceCaptureFrame): THREE.OrthographicCamera {
   const radius = new THREE.Vector3(...plan.modelDimensions).length() / 2;
   const distance = Math.max(radius * 3, 1);
-  const direction: Record<PlaneKey, THREE.Vector3> = {
+  const direction: Record<StandardReferenceView, THREE.Vector3> = {
     side: new THREE.Vector3(0, -1, 0),
     top: new THREE.Vector3(0, 0, 1),
     front: new THREE.Vector3(1, 0, 0),

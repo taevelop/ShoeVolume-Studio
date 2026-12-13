@@ -8,7 +8,7 @@ import {
   type LastLayer,
   type LastProject,
   type ModelAsset,
-  type PlaneKey,
+  PLANE_KEYS,
   type SampleShape,
   type SceneSettings,
   type SectionSettings,
@@ -17,7 +17,6 @@ import {
 import { DEFAULT_SAMPLE_KIND, SAMPLE_KINDS } from './shoe-sample-catalog'; // Changed
 
 export const PROJECT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const PLANE_KEYS: PlaneKey[] = ['side', 'top', 'front', 'rear'];
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MODEL_TYPES = ['application/octet-stream', 'model/stl', 'application/sla', 'model/obj', 'text/plain', 'model/gltf-binary'];
 
@@ -144,9 +143,25 @@ export function validateModelAsset(input: unknown): ModelAsset {
 }
 
 // Changed: a stored secondary layer is fully validated, even while disabled.
+export function validatePoints(input: unknown) {
+  if(!Array.isArray(input) || input.length>500) throw new Error('좌표점은 최대 500개까지 지원합니다.');
+  const ids=new Set<string>();
+  return input.map(item=>{
+    const p=record(item,'좌표점'), id=text(p.id,'점 번호',12);
+    const mesh=numeric(p.mesh,'메시',0,1500000),face=numeric(p.face,'면',0,1500000);
+    const barycentric=vector(p.barycentric,'면 내부 좌표',-0.000001,1.000001);
+    if(!/^P[0-9]+$/.test(id)||ids.has(id)||!Number.isInteger(mesh)||!Number.isInteger(face)||
+      Math.abs(barycentric.reduce((a,b)=>a+b,0)-1)>1e-6) throw new Error('잘못된 표면 좌표입니다.');
+    ids.add(id);
+    return {id,name:text(p.name,'점 이름',48),source:vector(p.source,'원본 좌표',-1e10,1e10),mesh,face,barycentric};
+  });
+}
+
 function validateLastLayer(input: unknown): LastLayer {
   const last = record(input, '독립 라스트');
   return {
+    ...(last.points===undefined?{}:{points:validatePoints(last.points)}),
+    ...(last.side===undefined?{}:{side:choice(last.side,['right','left','unknown'] as const,'좌우발')}),
     enabled: boolean(last.enabled, '독립 라스트 사용'),
     model: last.model === null ? null : validateModelAsset(last.model),
     visible: boolean(last.visible, '독립 라스트 표시'),
@@ -202,7 +217,7 @@ export function validateProject(input: unknown): LastProject {
     bounds: boolean(raw.bounds, '기준 상자'),
     wireframe: boolean(raw.wireframe, '와이어프레임'),
     showLast: boolean(raw.showLast, '라스트 표시'),
-    view: choice(raw.view, ['iso', 'side', 'top', 'front', 'rear'] as const, '시점'),
+    view: choice(raw.view, ['iso', ...PLANE_KEYS] as const, '시점'),
     orthographic: boolean(raw.orthographic, '정사영'),
     modelPosition: vector(raw.modelPosition, '라스트 위치', -100000, 100000),
     modelRotation: vector(raw.modelRotation, '라스트 회전', -36000, 36000),
@@ -213,9 +228,16 @@ export function validateProject(input: unknown): LastProject {
   const rawPlanes = record(project.planes, '다측면');
   const planes = {} as LastProject['planes'];
   for (const key of PLANE_KEYS) {
+    if (rawPlanes[key] === undefined && (key === 'medial' || key === 'bottom')) {
+      planes[key] = { visible: false, flip: false, image: null };
+      continue;
+    }
     const plane = record(rawPlanes[key], `${key} 면`);
     planes[key] = {
       visible: boolean(plane.visible, '면 표시'),
+      ...(plane.image && plane.imageWidthMm !== undefined ? { imageWidthMm: numeric(plane.imageWidthMm, '이미지 실측 폭', 0.01, 10000) } : {}),
+      ...(plane.image && plane.imageWidthMm !== undefined && plane.imageOffsetMm !== undefined ?
+        { imageOffsetMm: numeric(plane.imageOffsetMm, '이미지 수평 위치', -10000, 10000) } : {}),
       flip: boolean(plane.flip, '이미지 좌우 반전'),
       image: plane.image === null ? null : validateImageAsset(plane.image),
     };
