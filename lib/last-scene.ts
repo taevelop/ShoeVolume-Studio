@@ -1,3 +1,4 @@
+import type { Probe } from './surface-points';
 import { imageSize } from './image-calibration';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -39,6 +40,7 @@ interface SceneCallbacks {
 export interface LastSceneController {
   setProject: (project: LastProject) => void;
   setComparison: (project: LastProject | null) => void;
+  setProbe: (probe?:Probe)=>void;
   setMeasure: (enabled: boolean) => void;
   fit: () => void;
   screenshot: () => void;
@@ -505,11 +507,69 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     invalidate();
   }
 
+  let probe:Probe|undefined;
+  const marks=new THREE.Group();
+  scene.add(marks);
+  function syncPoints(){
+    for(const child of [...marks.children]) disposeObject(child);
+    if(probe && lastLayerModel && project?.last.enabled && lastPose.visible){
+      lastSourceAxis.updateWorldMatrix(true,true);
+      const m=lastSourceAxis.matrixWorld;
+      probe.matrix(m.toArray());
+      for(const p of project.last.points??[]){
+        const dot=new THREE.Mesh(new THREE.SphereGeometry(1.15,10,8),new THREE.MeshBasicMaterial({color:'#1449ec',depthTest:false}));
+        dot.position.fromArray(p.source).applyMatrix4(m);
+        dot.renderOrder=30;
+        marks.add(dot);
+        const label=textSprite(p.id,{height:7,color:'#123ba9',background:'#ffffff'});
+        label.position.copy(dot.position); label.position.z+=5;
+        label.renderOrder=31;
+        marks.add(label);
+      }
+    }
+    invalidate();
+  }
+  function setProbe(value?:Probe){
+    probe=value;
+    renderer.domElement.style.cursor=probe||measuring?'crosshair':'grab';
+    syncPoints();
+  }
+  const lastRay=new THREE.Raycaster();
+  function pickLast(e:PointerEvent,save=false){
+    if(!probe||!lastLayerModel||lastLayerLoading||!lastPose.visible||lastLayerLoadedRevision!==lastLayerRevision)return;
+    const rect=renderer.domElement.getBoundingClientRect();
+    camera.updateMatrixWorld(true);
+    lastRay.setFromCamera(new THREE.Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height),camera);
+    const hit=lastRay.intersectObject(lastLayerModel,true)[0];
+    if(!hit||!hit.face||hit.faceIndex==null||!(hit.object instanceof THREE.Mesh)){probe.hover(null);return;}
+    probe.hover(hit.point.toArray() as Vec3);
+    if(!save)return;
+    const meshes:THREE.Mesh[]=[];
+    lastLayerModel.traverse(o=>{if(o instanceof THREE.Mesh)meshes.push(o)});
+    const {a,b,c}=hit.face;
+    const triangle=new THREE.Triangle().setFromAttributeAndIndices(hit.object.geometry.attributes.position,a,b,c);
+    const weights=triangle.getBarycoord(hit.object.worldToLocal(hit.point.clone()),new THREE.Vector3());
+    if(!weights)return;
+    probe.save({source:lastSourceAxis.worldToLocal(hit.point.clone()).toArray() as Vec3,
+      mesh:meshes.indexOf(hit.object),face:hit.faceIndex,barycentric:weights.toArray() as Vec3});
+  }
+  let nextHover=0;
+  function hoverLast(e:PointerEvent){
+    if(!probe||e.buttons||performance.now()<nextHover)return;
+    nextHover=performance.now()+65;
+    pickLast(e);
+  }
+  function leaveLast(){probe?.hover(null)}
   function onPointerDown(event: PointerEvent): void {
     pointerStart = { x: event.clientX, y: event.clientY };
   }
 
   function onPointerUp(event: PointerEvent): void {
+    if(probe){
+      const start=pointerStart; pointerStart=null;
+      if(start && event.button===0 && Math.hypot(start.x-event.clientX,start.y-event.clientY)<=5)pickLast(event,true);
+      return;
+    }
     if (!measuring || !model || !pose.visible || !pointerStart || (event.pointerType === 'mouse' && event.button !== 0)) return;
     const moved = Math.hypot(pointerStart.x - event.clientX, pointerStart.y - event.clientY);
     pointerStart = null;
@@ -525,6 +585,8 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
   }
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
   renderer.domElement.addEventListener('pointerup', onPointerUp);
+  renderer.domElement.addEventListener('pointermove',hoverLast);
+  renderer.domElement.addEventListener('pointerleave',leaveLast);
   const onContextLost = (event: Event) => {
     event.preventDefault();
     callbacks.onError('3D 그래픽 연결이 중단되었습니다. 페이지를 새로고침해 주세요.');
@@ -641,6 +703,7 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
       child.castShadow = layer.opacity > 0.25 && !layer.wireframe;
       child.receiveShadow = true;
     });
+    syncPoints();
     const size = new THREE.Box3().setFromObject(lastPose).getSize(new THREE.Vector3());
     const dimensions = size.toArray().map((value) => Math.max(0, value)) as Vec3;
     const infoKey = dimensions.map((value) => value.toFixed(3)).join(',') + `:${lastLayerTriangles}:${lastLayerSample}`;
@@ -1014,7 +1077,7 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
   function setMeasure(enabled: boolean): void {
     if (enabled === measuring) return;
     measuring = enabled;
-    renderer.domElement.style.cursor = enabled ? 'crosshair' : 'grab';
+    renderer.domElement.style.cursor = enabled || probe ? 'crosshair' : 'grab';
     clearMeasurement();
   }
 
@@ -1095,6 +1158,8 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     controls.dispose();
     renderer.domElement.removeEventListener('pointerdown', onPointerDown);
     renderer.domElement.removeEventListener('pointerup', onPointerUp);
+    renderer.domElement.removeEventListener('pointermove',hoverLast);
+    renderer.domElement.removeEventListener('pointerleave',leaveLast);
     renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
     disposeObject(scene);
     keyLight.shadow.dispose();
@@ -1106,5 +1171,5 @@ export function createLastScene(host: HTMLDivElement, callbacks: SceneCallbacks)
     comparisonSource = null;
   }
 
-  return { setProject, setComparison, setMeasure, fit, screenshot, captureReferences, exportStl, dispose };
+  return { setProject, setComparison, setProbe, setMeasure, fit, screenshot, captureReferences, exportStl, dispose };
 }

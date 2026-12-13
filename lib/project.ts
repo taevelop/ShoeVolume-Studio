@@ -57,6 +57,8 @@ export interface ModelAsset {
 
 // Changed: the optional last layer has its own source, display, and transform.
 export interface LastLayer {
+  points?: import('./surface-points').SurfacePoint[];
+  side?: 'right'|'left'|'unknown';
   enabled: boolean;
   model: ModelAsset | null;
   visible: boolean;

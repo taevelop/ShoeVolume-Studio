@@ -70,6 +70,9 @@ export function compareProjects(before: LastProject, after: LastProject): Projec
   number('settings.lastOpacity', '신발 불투명도', first.lastOpacity * 100, second.lastOpacity * 100, '%', '%p');
 
   const firstLast = before.last, secondLast = after.last;
+  text('last.side','라스트 좌우',firstLast.side??'unknown',secondLast.side??'unknown');
+  if(JSON.stringify(firstLast.points??[])!==JSON.stringify(secondLast.points??[]))
+    text('last.points','라스트 기준점',String(firstLast.points?.length??0)+'개',String(secondLast.points?.length??0)+'개 (변경됨)');
   flag('last.enabled', '독립 라스트 사용', firstLast.enabled, secondLast.enabled);
   asset('last.model', '라스트 원본', firstLast.model, secondLast.model, '데모 라스트');
   vector('last.position', '라스트 위치', firstLast.position, secondLast.position, 'mm');

@@ -143,9 +143,25 @@ export function validateModelAsset(input: unknown): ModelAsset {
 }
 
 // Changed: a stored secondary layer is fully validated, even while disabled.
+export function validatePoints(input: unknown) {
+  if(!Array.isArray(input) || input.length>500) throw new Error('좌표점은 최대 500개까지 지원합니다.');
+  const ids=new Set<string>();
+  return input.map(item=>{
+    const p=record(item,'좌표점'), id=text(p.id,'점 번호',12);
+    const mesh=numeric(p.mesh,'메시',0,1500000),face=numeric(p.face,'면',0,1500000);
+    const barycentric=vector(p.barycentric,'면 내부 좌표',-0.000001,1.000001);
+    if(!/^P[0-9]+$/.test(id)||ids.has(id)||!Number.isInteger(mesh)||!Number.isInteger(face)||
+      Math.abs(barycentric.reduce((a,b)=>a+b,0)-1)>1e-6) throw new Error('잘못된 표면 좌표입니다.');
+    ids.add(id);
+    return {id,name:text(p.name,'점 이름',48),source:vector(p.source,'원본 좌표',-1e10,1e10),mesh,face,barycentric};
+  });
+}
+
 function validateLastLayer(input: unknown): LastLayer {
   const last = record(input, '독립 라스트');
   return {
+    ...(last.points===undefined?{}:{points:validatePoints(last.points)}),
+    ...(last.side===undefined?{}:{side:choice(last.side,['right','left','unknown'] as const,'좌우발')}),
     enabled: boolean(last.enabled, '독립 라스트 사용'),
     model: last.model === null ? null : validateModelAsset(last.model),
     visible: boolean(last.visible, '독립 라스트 표시'),

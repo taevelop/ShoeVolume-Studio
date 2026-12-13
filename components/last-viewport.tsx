@@ -14,6 +14,7 @@ export interface LastViewportProps {
   onComparisonError?: (message: string) => void;
   onModelInfo: (info: ModelInfo) => void;
   onError: (message: string) => void;
+  probe?: import('@/lib/surface-points').Probe;
   measure: boolean;
   onMeasure: (distance: number | null) => void;
   onModelLoaded?: (name: string | null) => void;
@@ -33,12 +34,14 @@ export interface LastViewportProps {
   screenshotToken: number;
 }
 
-export default function LastViewport({ project, comparisonProject = null, onComparisonLoading, onComparisonError, onModelInfo, onError, measure, onMeasure, onModelLoaded, onLastInfo, onLastError, onLastLoaded, onLastLoading, onSection, onRenderMode, onCaptureReady, onStlReady, resetToken, screenshotToken }: LastViewportProps) {
+export default function LastViewport({ probe, project, comparisonProject = null, onComparisonLoading, onComparisonError, onModelInfo, onError, measure, onMeasure, onModelLoaded, onLastInfo, onLastError, onLastLoaded, onLastLoading, onSection, onRenderMode, onCaptureReady, onStlReady, resetToken, screenshotToken }: LastViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<LastSceneController | null>(null);
   const callbacksRef = useRef({ onModelInfo, onError, onMeasure, onModelLoaded, onLastInfo, onLastError, onLastLoaded, onLastLoading, onComparisonLoading, onComparisonError, onSection, onRenderMode, onCaptureReady, onStlReady });
   const projectRef = useRef(project);
   const comparisonRef = useRef(comparisonProject);
+  const probeRef=useRef(probe);
+  probeRef.current=probe;
   const measureRef = useRef(measure);
   const [loading, setLoading] = useState(true);
   const [fatalError, setFatalError] = useState<string | null>(null);
@@ -79,6 +82,7 @@ export default function LastViewport({ project, comparisonProject = null, onComp
       controllerRef.current = controller;
       controller.setProject(projectRef.current);
       controller.setComparison(comparisonRef.current);
+      controller.setProbe(probeRef.current);
       controller.setMeasure(measureRef.current);
     }).catch(() => {
       if (cancelled) return;
@@ -99,6 +103,7 @@ export default function LastViewport({ project, comparisonProject = null, onComp
 
   useEffect(() => { controllerRef.current?.setProject(project); }, [project]);
   useEffect(() => { controllerRef.current?.setComparison(comparisonProject); }, [comparisonProject]);
+  useEffect(()=>{controllerRef.current?.setProbe(probe)},[probe]);
   useEffect(() => { controllerRef.current?.setMeasure(measure); }, [measure]);
   useEffect(() => { if (resetToken > 0) controllerRef.current?.fit(); }, [resetToken]);
   useEffect(() => { if (screenshotToken > 0) controllerRef.current?.screenshot(); }, [screenshotToken]);

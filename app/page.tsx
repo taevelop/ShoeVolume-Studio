@@ -1,12 +1,14 @@
 'use client';
 
+import { PointPanel } from '../components/point-panel';
+import type { Probe } from '../lib/surface-points';
 import { ImageGrading } from '../components/image-grading';
 import { ImageCalibration } from '../components/image-calibration';
 import { PhysicalSize } from '../components/physical-size';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, CSSProperties, ReactNode } from 'react';
 import {
-  Box, Camera, Check, CircleHelp, Copy, Download,
+  Crosshair, Box, Camera, Check, CircleHelp, Copy, Download,
   Eye, EyeOff, FileJson, FlipHorizontal2, FolderOpen, Grid3X3, Image as ImageIcon,
   History, Layers, Link2, Loader2, Maximize2, Move, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Plus, RotateCcw, RotateCw, Ruler,
   Share2, Slice, Upload, X,
@@ -62,7 +64,7 @@ async function createShoeloftSampleProject(): Promise<LastProject> {
     title: '슈로프트 샘플 프로젝트',
     model,
     settings: { ...project.settings, showLast: model !== null, lastOpacity: 0.55 },
-    last: { ...project.last, enabled: lastModel !== null, model: lastModel, position: model ? SAMPLE_FIT_POSITION : [0, 0, 0], rotation: model ? SAMPLE_FIT_ROTATION : [0, 0, 0] },
+    last: { ...project.last, enabled: lastModel !== null, side: lastModel ? 'right' : 'unknown', model: lastModel, position: model ? SAMPLE_FIT_POSITION : [0, 0, 0], rotation: model ? SAMPLE_FIT_ROTATION : [0, 0, 0] },
   };
 }
 
@@ -384,7 +386,7 @@ export default function Home() {
       const model = file ? await readModelFile(file) : LAST_SAMPLE_PATH ? await loadBuiltInModel(LAST_SAMPLE_PATH, LAST_SAMPLE_NAME) : null;
       if (!model) throw new Error('라스트 파일을 선택해 주세요.');
       const current = currentProject.current;
-      const next: LastProject = { ...current, last: { ...createDefaultLastLayer(), enabled: true, model, position: [0, 0, 0],
+      const next: LastProject = { ...current, last: { ...createDefaultLastLayer(), enabled: true, side: file ? 'unknown' : 'right', model, position: [0, 0, 0],
         up: model.format === 'glb' || model.format === 'obj' ? 'y' : 'z',
         units: model.format === 'glb' ? 'm' : 'mm' } };
       checkProjectCapacity(next);
@@ -548,11 +550,44 @@ export default function Home() {
     && settings.modelUnits === 'mm' && settings.modelUp === 'z' && settings.modelScale === 1
     && project.last.units === 'mm' && project.last.up === 'z' && project.last.scale === 1
     && [...settings.modelPosition, ...settings.modelRotation].every(value => value === 0);
-  const viewportProject = useMemo(() => fit ? {
+  const [probing,setProbing]=useState(false);
+  const pointMode=probing && project.last.enabled && !fit;
+  const pointReadout=useRef<HTMLDivElement>(null);
+  const [matrix,setMatrix]=useState<number[]>([]);
+  const probe=useMemo<Probe>(()=>({
+    hover:pos=>{
+      if(pointReadout.current)pointReadout.current.textContent=pos?pos.map((v,i)=>'XYZ'[i]+' '+v.toFixed(3)).join('   ')+' mm':'라스트 표면을 선택하세요';
+    },
+    matrix:m=>setMatrix(old=>old.every((v,i)=>v===m[i])&&old.length===16?old:m),
+    save:anchor=>{
+      if((currentProject.current.last.points?.length??0)>=500){notify('기준점은 최대 500개입니다.','error');return;}
+      setProject(prev=>{
+        const points=prev.last.points??[];
+        let n=points.length+1;
+        while(points.some(p=>p.id==='P'+String(n).padStart(2,'0')))n++;
+        const id='P'+String(n).padStart(2,'0');
+        return {...prev,last:{...prev.last,points:[...points,{...anchor,id,name:id}]}};
+      });
+    }
+  }),[notify]);
+  useEffect(()=>{if(!project.last.enabled||fit)setProbing(false)},[project.last.enabled,fit]);
+  function toggleProbe(){
+    if(!pointMode){
+      setMatrix([]);
+      setMeasure(false); setComparison(null); setInspector('view');setMobilePanel(null);
+      setCollapsedPanels(old=>({...old,settings:false}));
+    }
+    setProbing(!pointMode);
+  }
+  const viewportProject = useMemo(() => pointMode ? {
+    ...project,settings:{...project.settings,showLast:false,imageOpacity:0},
+    last:{...project.last,visible:true,opacity:1,wireframe:false},
+    planes:Object.fromEntries(PLANE_KEYS.map(k=>[k,{...project.planes[k],visible:false}])) as LastProject['planes']
+  } : fit ? {
     ...project,
     settings: { ...project.settings, showLast: true, lastOpacity: 0.42, section: fit.section },
     last: { ...project.last, visible: true, position: fit.position, rotation: fit.rotation },
-  } : project, [fit, project]);
+  } : project, [fit, project, pointMode]);
 
   function startFootbedFit() {
     setFootbedFit({
@@ -608,6 +643,7 @@ export default function Home() {
               <button className="icon-button" onClick={() => updateLast({ visible: !project.last.visible })} aria-label={project.last.visible ? '라스트 숨기기' : '라스트 표시'} aria-pressed={project.last.visible}>{project.last.visible ? <Eye size={16} /> : <EyeOff size={16} />}</button></div>
             <div className="model-dimensions">{lastInfo ? lastInfo.dimensions.map(n => n.toFixed(1)).join(' × ') : '모델 준비 중'} <span>{lastInfo && 'mm'}</span></div>
           </> : null}
+          {project.last.enabled && <button className="button button-outline" disabled={!!fit||lastLoading||!!busy} onClick={toggleProbe}><Crosshair size={14}/>{pointMode?'좌표 탐색 종료':'표면 좌표 탐색'}</button>}
           <div className="model-actions">
             {LAST_SAMPLE_PATH && <button className="button button-outline" onClick={() => void importLast()} disabled={!!busy} title="슈로프트 LAST 01-R 불러오기">기본 라스트</button>}
             <button className="button button-outline" onClick={() => lastInput.current?.click()} disabled={!!busy} title="라스트 파일 불러오기 · STL, OBJ, GLB · 최대 15 MB">파일 열기</button>
@@ -693,14 +729,15 @@ export default function Home() {
           </div>
           <div className="viewport-canvas-area">
             {ready && <LastViewport project={viewportProject} onModelInfo={modelChanged} onError={reportError}
-              measure={measure} onMeasure={measurementChanged} resetToken={resetToken} screenshotToken={screenshotToken} onModelLoaded={modelLoaded} onRenderMode={setRenderMode} onCaptureReady={captureReady}
+              probe={pointMode?probe:undefined} measure={measure} onMeasure={measurementChanged} resetToken={resetToken} screenshotToken={screenshotToken} onModelLoaded={modelLoaded} onRenderMode={setRenderMode} onCaptureReady={captureReady}
               onLastInfo={setLastInfo} onLastError={reportLastError} onLastLoaded={lastLoaded} onLastLoading={setLastLoading} onSection={setSectionResult} onStlReady={stlReady}
               comparisonProject={comparison?.project ?? null} onComparisonLoading={setComparisonLoading} onComparisonError={reportComparisonError} />}
             <div className="viewport-top-label"><span className="view-dot" /><span>{VIEWS.find(v => v.key === settings.view)?.axis}</span><span className="label-divider" />{settings.orthographic || settings.view !== 'iso' ? '정사영' : '원근 뷰'}{renderMode === 'software' && <span title="이 브라우저에서는 3D 형상을 호환 모드로 표시합니다"> · 호환 렌더링</span>}</div>
-            {(project.last.enabled || comparison) && <div className="model-comparison-legend"><span className="shoe-legend-dot" />현재 신발{project.last.enabled && <><span className="last-legend-dot" />{lastName}</>}{comparison && <><span className="comparison-dot" />저장본</>}</div>}
+            {!pointMode && (project.last.enabled || comparison) && <div className="model-comparison-legend"><span className="shoe-legend-dot" />현재 신발{project.last.enabled && <><span className="last-legend-dot" />{lastName}</>}{comparison && <><span className="comparison-dot" />저장본</>}</div>}
             {(!ready || busy) && <div className="loading-overlay"><Loader2 className="spin" size={24} /><span>{busy || '작업 공간을 준비하는 중'}</span></div>}
             {isDragging && <div className="drop-overlay"><Upload size={34} /><strong>여기에 파일을 놓으세요</strong><span>3D 모델 · 프로젝트 · {PLANE_LABELS[selectedPlane].name} 참조 이미지</span></div>}
-            <div className="canvas-actionbar"><button className={referencesVisible ? 'active' : ''} onClick={toggleReferences} aria-pressed={referencesVisible} aria-label="참조 이미지"><Layers size={17} /><span>참조 이미지</span></button><span className="toolbar-separator" /><button className={measure ? 'active' : ''} onClick={() => setMeasure(v => !v)} aria-pressed={measure} aria-label="거리 측정"><Ruler size={17} /><span>거리 측정</span></button>
+            {pointMode && <div className="measure-readout point-value" ref={pointReadout}>라스트 표면을 선택하세요</div>}
+            <div className="canvas-actionbar"><button className={pointMode?'active':''} aria-pressed={pointMode} aria-label="라스트 좌표" disabled={!project.last.enabled||!!fit||lastLoading||!!busy} onClick={toggleProbe}><Crosshair size={17}/><span>좌표</span></button><button className={referencesVisible ? 'active' : ''} disabled={pointMode} onClick={toggleReferences} aria-pressed={referencesVisible} aria-label="참조 이미지"><Layers size={17} /><span>참조 이미지</span></button><span className="toolbar-separator" /><button className={measure ? 'active' : ''} onClick={() => {setProbing(false);setMeasure(v => !v)}} aria-pressed={measure} aria-label="거리 측정"><Ruler size={17} /><span>거리 측정</span></button>
               <span className="toolbar-separator" /><button className={settings.section.enabled ? 'active' : ''} aria-label="단면 검사" aria-pressed={settings.section.enabled} onClick={() => { updateSettings({ section: { ...settings.section, enabled: !settings.section.enabled } }); openInspector('section'); }}><Slice size={17} /><span>단면 검사</span></button>
               <span className="toolbar-separator" /><button aria-label="PNG 저장" onClick={() => setModal('capture')} disabled={!ready || !!busy || !captureAvailable}><Camera size={17} /><span>PNG 저장</span></button></div>
             {measure && <div className="measure-readout" role="status"><Ruler size={15} />{distance === null ? '신발 표면에서 두 점을 선택하세요' : <><strong>{distance.toFixed(2)}</strong> mm<span>다시 선택하면 새로 측정합니다</span></>}</div>}
@@ -726,6 +763,7 @@ export default function Home() {
           <button aria-label="모델 정렬" className={inspector === 'transform' ? 'active' : ''} onClick={() => setInspector('transform')}>정렬</button>
           <button className={inspector === 'section' ? 'active' : ''} onClick={() => { setInspector('section'); updateSettings({ section: { ...settings.section, enabled: true } }); }}>단면</button>
           <button aria-label="치수 편집" className={inspector === 'shape' ? 'active' : ''} onClick={() => setInspector('shape')}>치수</button></div>
+        {pointMode && <PointPanel last={project.last} matrix={lastLoading?[]:matrix} notify={notify} update={updateLast} close={()=>setProbing(false)}/>}
         {inspector === 'view' && <p className="inspector-target">선택한 이미지 · {PLANE_LABELS[selectedPlane].name}</p>}
         {inspector === 'transform' && <p className="inspector-target">선택한 모델 · {activeModel === 'last' ? lastName : modelName}</p>}
         {inspector === 'view' && selected.image && <div className="cal-tools">

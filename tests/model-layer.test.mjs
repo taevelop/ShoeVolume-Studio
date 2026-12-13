@@ -159,3 +159,19 @@ test('the same uploaded asset parsed for both layers owns independent geometry a
   disposeObject(last);
   assert.equal(lastDisposals, 2, 'Last disposes only its own geometry and material');
 });
+
+test('surface point round trip through source and column-major design frames',async()=>{
+  const {pointDocument,transformPoint}=await import('../lib/surface-points.ts');
+  for(const [units,up] of [['mm','z'],['m','y'],['in','z'],['cm','y']]){
+    const pose=new THREE.Group(),normalization=new THREE.Group(),sourceAxis=new THREE.Group();
+    pose.add(normalization);normalization.add(sourceAxis);
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(10,12,4));sourceAxis.add(mesh);
+    const layer={...defaults,units,up,rotation:[20,-37,90],position:[-24,50,10],scale:1.4,model:{name:'test'},points:[{source:[1,2,2]}]};
+    applyModelLayerTransform({pose,normalization,sourceAxis},layer,false);
+    const m=sourceAxis.matrixWorld;
+    const doc=pointDocument(layer,m.toArray(),'sample');
+    const p=new THREE.Vector3(...doc.points[0].design_mm);
+    assert.ok(p.distanceTo(mesh.localToWorld(new THREE.Vector3(1,2,2)))<1e-8);
+    assert.ok(new THREE.Vector3(...transformPoint(p.toArray(),m.clone().invert().toArray())).distanceTo(new THREE.Vector3(1,2,2))<1e-8);
+  }
+});

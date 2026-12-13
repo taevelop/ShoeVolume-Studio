@@ -446,3 +446,13 @@ test('graded view offsets round trip independently',()=>{
   p.planes.side.imageOffsetMm=Infinity;
   assert.throws(()=>validateProject(p));
 });
+
+test('surface anchors survive project export, reject duplicate ids and bad weights',()=>{
+ const p=createDefaultProject();
+ p.last.enabled=true;p.last.side='right';
+ const a={source:[1,2,3],mesh:0,face:13,barycentric:[0.3,0.5,0.2],id:'P01',name:'뒤꿈치'};
+ p.last.points=[a];
+ assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p))).last,p.last);
+ p.last.points.push(a);assert.throws(()=>validateProject(p));
+ p.last.points=[{...a,barycentric:[1,1,1]}];assert.throws(()=>validateProject(p));
+});
